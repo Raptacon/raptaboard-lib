@@ -20,6 +20,7 @@ install it, copy an example, and have a page or a checklist working the same day
 | Motors | WPILib Commands v2 first, as a separate part of the library | *proposed* |
 | CI | tests on Linux only; no macOS runners, as they're scarce and slow | decided |
 | Elastic | everything in ElasticLib, with the same names, defaults and behavior, working with the Elastic dashboard too | decided |
+| Mistakes in a page or list | on a robot, only that one is left out, with an alert; tests and the simulator stop | decided |
 | Versions | one number for all three languages, released together | *proposed* |
 
 **Why Java before C++:** in FIRST's

@@ -37,10 +37,10 @@ public class Robot extends TimedRobot {
   private final Raptaboard rb = new Raptaboard();
 
   public Robot() {
-    var rpm = rb.value("Shooter/rpm", shooter::getRpm);
+    var speed = rb.publish("Shooter/speed", shooter::getSpeed).unit("rpm");
 
     var page = new Page("flywheel", "Flywheel");
-    page.row(graph(rpm, line(SETPOINT, "Wanted")).title("Speed").size(6, 3), gauge(rpm, 0, 6000));
+    page.row(graph(speed, line(SETPOINT, "Wanted")).title("Speed").size(6, 3), gauge(speed, 0, 6000));
     page.row(slider(SETPOINT, 0, 6000));
     page.deck(step(SETPOINT, 100), step(SETPOINT, -100));
     page.control("Spin at the setpoint", motion(shooter.followSetpoint()), A, 60);
@@ -52,7 +52,7 @@ public class Robot extends TimedRobot {
     list.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked))
         .ask("Does it show broken?");
     list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 5)
-        .check(within(shooter::getRpm, 2000, 50))
+        .check(within(shooter::getSpeed, 2000, 50))
         .page(page);
     rb.add(list);
 
@@ -84,10 +84,10 @@ class Robot(commands2.TimedCommandRobot):
         self.shooter = Shooter()
         self.feeder = Feeder()
         self.rb = Raptaboard()
-        rpm = self.rb.value("Shooter/rpm", self.shooter.rpm)
+        speed = self.rb.publish("Shooter/speed", self.shooter.speed, unit="rpm")
 
         page = Page("flywheel", "Flywheel")
-        page.row(graph(rpm, line(SETPOINT, "Wanted"), title="Speed", size=(6, 3)), gauge(rpm, 0, 6000))
+        page.row(graph(speed, line(SETPOINT, "Wanted"), title="Speed", size=(6, 3)), gauge(speed, 0, 6000))
         page.row(slider(SETPOINT, 0, 6000))
         page.deck(step(SETPOINT, 100), step(SETPOINT, -100))
         page.control("Spin at the setpoint", self.shooter.follow_setpoint(), button=A, limit_s=60)
@@ -98,7 +98,7 @@ class Robot(commands2.TimedCommandRobot):
         after_match.enter("battery", "Battery's resting voltage", unit="V", low=0, high=15)
         after_match.watch("beam", "Block the feeder's beam", beam_break(self.feeder.blocked), ask="Does it show broken?")
         after_match.run("spin", "Spin to 2000 rpm", self.shooter.spin_at(2000), button=A, limit_s=5,
-                        check=within(self.shooter.rpm, 2000, tolerance=50), page=page)
+                        check=within(self.shooter.speed, 2000, tolerance=50), page=page)
         self.rb.add(after_match)
 
         self.rb.menu("Auto", chooser("/Tunables/Auto mode"))
@@ -120,10 +120,10 @@ constexpr auto SETPOINT = "/Tunables/Shooter/setpoint";
 
 Robot::Robot() {
   const auto a = ControllerButton{0, Button::FACE_DOWN};
-  auto rpm = rb.Value("Shooter/rpm", [this] { return shooter.GetRpm(); });
+  auto speed = rb.Publish("Shooter/speed", [this] { return shooter.GetSpeed(); }, {.unit = "rpm"});
 
   Page page{"flywheel", "Flywheel"};
-  page.Row(Graph({rpm, Line(SETPOINT, "Wanted")}, {.title = "Speed", .size = {6, 3}}), Gauge(rpm, 0, 6000));
+  page.Row(Graph({speed, Line(SETPOINT, "Wanted")}, {.title = "Speed", .size = {6, 3}}), Gauge(speed, 0, 6000));
   page.Row(Slider(SETPOINT, 0, 6000));
   page.Deck(Step(SETPOINT, 100), Step(SETPOINT, -100));
   page.Control("Spin at the setpoint", Motion(shooter.FollowSetpoint()), a, 60_s);
@@ -134,7 +134,7 @@ Robot::Robot() {
   list.Watch("beam", "Block the feeder's beam", BeamBreak([this] { return feeder.IsBlocked(); }),
              {.ask = "Does it show broken?"});
   list.Run("spin", "Spin to 2000 rpm", Motion(shooter.SpinAt(2000)), a, 5_s,
-           {.check = Within([this] { return shooter.GetRpm(); }, 2000, 50), .page = page.Id()});
+           {.check = Within([this] { return shooter.GetSpeed(); }, 2000, 50), .page = page.Id()});
 
   rb.Add(std::move(page));
   rb.Add(std::move(list));
@@ -155,7 +155,7 @@ Python names; Java has `openPage`, C++ `OpenPage`, and so on.
 | --- | --- |
 | `add(page_or_list)` | check it and send it. Adding a changed page again updates it |
 | `remove(page)` | take a page back, such as when its test ends |
-| `value(name, function)` | publish what a function returns, on every `update`. Gives a topic to use in any widget |
+| `publish(name, function)` | send what a function returns, on every `update` ([below](#publishing-a-value)) |
 | `menu(title, item)`, `remove_menu(title)` | a menu, checkbox or label at the top of the window |
 | `select_tab(tab)` | show a tab, by name or number, or a `Page`. From ElasticLib |
 | `send_notification(notification)` | a message over the dashboard. From ElasticLib |
@@ -169,6 +169,50 @@ Two of these come from Elastic's library: see [Coming from Elastic](#coming-from
 
 Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()` (now `select_tab(page)`),
 `menu_add(...)` and `menu_remove(...)`. The widgets, keys, checks and steps keep their names.
+
+## Publishing a value
+
+```java
+var speed = rb.publish("Shooter/speed", shooter::getSpeed).unit("rpm");
+page.row(gauge(speed, 0, 6000));
+```
+
+- **Values go from the robot to the dashboard.** `shooter::getSpeed` is Java for "this method, to call later". Every `rb.update()` calls it and sends the
+  result to NetworkTables, under the name given.
+- **`speed` isn't the number.** It says which topic to show, for widgets. Robot code that wants the number calls `shooter.getSpeed()`, as always.
+- **A topic that's there already** needs none of this: give a widget its path, such as `"/Telemetry/Shooter/speed"`.
+
+## Building steps and widgets first
+
+The short way adds a step and sets its options in one go. A step can also be made first, changed, and then added, which suits loops
+and helper methods. Both give the same step. The same goes for widgets.
+
+```java
+list.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked)).ask("Does it show broken?");
+
+// or
+var beam = Step.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked));
+beam.ask("Does it show broken?");
+if (practiceBot) {
+  beam.text("The sensor is behind the left plate.");
+}
+list.add(beam);
+```
+
+`rb.add(list)` is what checks everything and sends it. After changing a list or page later, add it again.
+
+## Time
+
+As WPILib does it: `withTimeout` takes the same types.
+
+| | A time limit | Also |
+| --- | --- | --- |
+| Java | `5` (seconds) | a WPILib `Time`: `Seconds.of(5)`, `Milliseconds.of(500)` |
+| Python | `limit_s=5` (seconds) | |
+| C++ | `5_s` | any of WPILib's time units: `500_ms` |
+
+The option is called `limit` in every language. A plain number is always seconds. Python adds `_s` to the name because its numbers can't carry a unit;
+RobotPy's own times are plain seconds too. ElasticLib's `displayTime` stays in milliseconds, as it is there.
 
 ## Coming from Elastic
 
@@ -256,17 +300,28 @@ The outer function runs when the step opens, so each try starts fresh.
 
 ## Mistakes
 
-A misspelled setting, two widgets on top of each other, or a step with no question and no check:
+**On a robot, everything that works keeps working.** A dashboard mistake must not stop a robot at an event.
 
-- **in tests and the simulator** stop the program, saying what to fix;
-- **on a robot** leave out only that page or list, with an alert saying why. A dashboard mistake must not stop a robot at an event.
+| Mistake | In tests and the simulator | On a robot |
+| --- | --- | --- |
+| A page or list that can't be right: a misspelled setting, two widgets on top of each other | stops the program, saying what to fix | only that page or list is left out |
+| A function of the robot's fails while running, such as one given to `publish` | the same | that value stops, or that step fails; its motors stop |
+
+These are nearly always programming errors, and the first kind is the same every time the code starts. So `robotpy test`, `./gradlew test` or the simulator finds it before
+the robot does.
+
+**What was left out is never silent.** On a robot, each one gives:
+
+- a WPILib alert, which any dashboard's alerts widget shows: `Page "Flywheel" left out: Radial Gauge has no setting 'max_valeu'. Did you mean 'max_value'?`
+- the same in the Driver Station's messages and the robot's log, with the line of code.
 
 This is new: `raptaboard_robot` always raises an error, on a robot too.
 
-## Questions for review
+## Settled in review
 
-1. Is `value("Shooter/rpm", shooter::getRpm)` clear? The name is needed because a function doesn't have one to use for the topic.
-2. Java's options are chained after the step is added (`list.watch(...).ask(...)`), so there's no `.build()` to forget. The button and time
-   limit are ordinary arguments, so leaving them out doesn't compile. Is that easy enough to read?
-3. Is leaving out a broken page on a real robot right, or should it always stop?
-4. Time is plain seconds in Python and Java and `wpi::units` in C++. Should Java take WPILib's `Time` as well?
+2026-12-31, on the first version of this page:
+
+1. `value(...)` is now `publish(...)`, as it was easy to take for something to read, and `getRpm` for a unit. Units have an option of their own.
+2. Chained options stay. Making a step first, changing it and adding it works too.
+3. A broken page or list is left out on a robot, always with a message.
+4. Java takes seconds or WPILib's `Time`.
