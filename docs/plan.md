@@ -19,6 +19,7 @@ install it, copy an example, and have a page or a checklist working the same day
 | Java package and Maven group | `io.github.raptacon.raptaboard`, `io.github.raptacon` | *proposed* |
 | Motors | WPILib Commands v2 first, as a separate part of the library | *proposed* |
 | CI | tests on Linux only; no macOS runners, as they're scarce and slow | decided |
+| Elastic | everything in ElasticLib, with the same names, defaults and behavior, working with the Elastic dashboard too | decided |
 | Versions | one number for all three languages, released together | *proposed* |
 
 **Why Java before C++:** in FIRST's
@@ -91,13 +92,17 @@ changed together. With a published library, updating raptaboard could stop a tea
 4. **Against raptaboard:** each showcase robot runs in the simulator while `raptaboard-cli checkout check --address sim`, from a pinned
    raptaboard release, looks for mistakes.
 
+5. **Same as ElasticLib:** what `selectTab` and `sendNotification` publish is compared with ElasticLib's own Java and C++ files, from a pinned
+   Elastic release, and a small program written for ElasticLib has to compile with only its import changed. Python is compared with the same
+   saved messages until Elastic's file runs on RobotPy 2027.
+
 Later: a raptaboard command that goes through a whole checklist by itself, to test both sides together.
 
 ## CI
 
 | When | What |
 | --- | --- |
-| Pull request | formatting, tests 1 to 4 and the examples, on Linux, in the container WPILib vendor libraries use (`wpilib/systemcore-cross-debian`) |
+| Pull request | formatting, tests 1 to 5 and the examples, on Linux, in the container WPILib vendor libraries use (`wpilib/systemcore-cross-debian`) |
 | `main` | the same, and the C++ builds for SystemCore and Linux arm64, in the same kind of container |
 | Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
 | Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
@@ -142,4 +147,4 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 | Menus | in robot-2027 | | |
 | Motors, from steps and pages | in robot-2027 | | |
 | Values from functions | | | |
-| Notifications and choosing tabs | | | |
+| ElasticLib's notifications and choosing tabs | | | |

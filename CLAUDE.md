@@ -10,6 +10,7 @@ menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisio
   The copies here are never edited by hand.
 - **Three native libraries, one behavior.** A change to one language comes with its conformance case, and an entry in
   `docs/plan.md`'s feature table if the others don't have it yet.
+- **ElasticLib's names, defaults and behavior stay as they are** (`docs/api.md`, "Coming from Elastic"). Add beside them, don't rename.
 - **Motor safety rules aren't options:** enabled in Utility mode, no FMS, a controller button read by the robot, a
   time limit. See "Safety" in raptaboard's `docs/checklists.md`.
 - **Newest WPILib and RobotPy only.** No code for older versions.

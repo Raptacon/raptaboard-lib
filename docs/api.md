@@ -157,18 +157,60 @@ Python names; Java has `openPage`, C++ `OpenPage`, and so on.
 | `remove(page)` | take a page back, such as when its test ends |
 | `value(name, function)` | publish what a function returns, on every `update`. Gives a topic to use in any widget |
 | `menu(title, item)`, `remove_menu(title)` | a menu, checkbox or label at the top of the window |
-| `show(page_or_tab)` | open a page, or a tab by name |
-| `show_deck(tab)` | choose the Stream Deck's tab |
-| `notify(title, text, level=...)` | a message over the dashboard |
+| `select_tab(tab)` | show a tab, by name or number, or a `Page`. From ElasticLib |
+| `send_notification(notification)` | a message over the dashboard. From ElasticLib |
+| `select_deck_tab(tab)` | choose the Stream Deck's tab |
 | `offer(checklist)` | suggest a checklist, after a match for example |
 | `open_page` | the page raptaboard shows now |
 | `run` | the checklist run so far, with its answers |
 | `update()` | once per loop |
 
-`show` and `notify` use the topics Elastic does, so teams don't also need ElasticLib.
+Two of these come from Elastic's library: see [Coming from Elastic](#coming-from-elastic).
 
-Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()`,
+Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()` (now `select_tab(page)`),
 `menu_add(...)` and `menu_remove(...)`. The widgets, keys, checks and steps keep their names.
+
+## Coming from Elastic
+
+[ElasticLib](https://github.com/Gold872/elastic_dashboard/tree/main/elasticlib) is the robot library of the Elastic dashboard, which 58% of teams
+used in 2026: one file to copy into a project, for notifications and choosing a tab. This library has all of it, **with the same names, defaults and behavior.**
+
+| | Java | Python | C++ |
+| --- | --- | --- | --- |
+| Choose a tab | `selectTab(String)`, `selectTab(int)` | `select_tab(name)`, `select_tab_index(n)` | `SelectTab(name)`, `SelectTab(n)` |
+| Send a message | `sendNotification(Notification)` | `send_notification(Notification)` | `SendNotification(Notification)` |
+| The message | `Notification`, with every constructor, setter and `with…` method | `Notification(level, title, description, display_time, width, height)` | `Notification{.level, .title, .description, .displayTime, .width, .height}` |
+| Its level | `NotificationLevel.INFO`, `WARNING`, `ERROR` | the same | the same |
+
+**Code that uses ElasticLib changes one line,** the import, and deletes the copied file. The calls stay as they are:
+
+| | Before | After |
+| --- | --- | --- |
+| Java | `import first.robot.util.Elastic;` | `import io.github.raptacon.raptaboard.Elastic;` |
+| Python | `import elasticlib` | `from raptaboardlib import elasticlib` |
+| C++ | `#include "elasticlib.h"` | `#include <raptaboard/elasticlib.h>` |
+
+```java
+Elastic.selectTab("Climb");
+Elastic.sendNotification(new Elastic.Notification(
+    Elastic.NotificationLevel.WARNING, "Battery low", "Change it before the next match"));
+```
+
+New code can use the same two calls on `Raptaboard` (`rb.selectTab("Climb")`), with the same `Notification`. raptaboard's one addition there is that
+`selectTab` also takes a `Page`.
+
+**What stays the same underneath**
+
+- **Topics:** `/Elastic/SelectedTab` and `/Elastic/RobotNotifications`, sending repeats too, so asking for the same tab twice counts twice.
+- **Defaults:** `INFO`, 3000 ms, 350 wide, and a height of -1, which fits the text. A time of 0 stays until it's closed.
+- **A tab "name" that's a number** is the tab's place, counted from 0.
+- **The kinds of number in the JSON:** Elastic's code reads `displayTime` only as a whole number (`3000`), and `width` and `height` only with a decimal point
+  (`350.0`). Otherwise it uses the default, so the library always writes them that way.
+
+**With the Elastic dashboard:** both calls work there too. Pages, checklists and menus are raptaboard's: in Elastic they don't show, and do no harm. So a team can
+use this library whichever dashboard is open.
+
+**Python on RobotPy 2027:** Elastic's own `elasticlib.py` doesn't run there yet (tried 2026-12-31 on 2027.1.0b1: `NetworkTableInstance` has no `getDefault`). Ours will.
 
 ## Motors
 
