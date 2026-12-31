@@ -1,0 +1,145 @@
+# Plan
+
+Status: **proposed, 2026-12-31.** Rows marked *proposed* can still change in review.
+
+## Goal
+
+One library that lets any FRC team use raptaboard's robot features, in the way PathPlannerLib and PhotonLib work:
+install it, copy an example, and have a page or a checklist working the same day.
+
+## Decisions
+
+| Decision | Choice | |
+| --- | --- | --- |
+| Name | `raptaboard-lib` for the repo, `raptaboardlib` where dashes don't work | decided |
+| Owner | Raptacon | decided |
+| Languages | Python, Java, C++ | decided |
+| Order | Python (it exists), then Java, then C++ | decided |
+| How they share code | they don't: three native libraries, kept the same by shared tests | *proposed* |
+| Java package and Maven group | `io.github.raptacon.raptaboard`, `io.github.raptacon` | *proposed* |
+| Motors | WPILib Commands v2 first, as a separate part of the library | *proposed* |
+| CI | tests on Linux only; no macOS runners, as they're scarce and slow | decided |
+| Versions | one number for all three languages, released together | *proposed* |
+
+**Why Java before C++:** in FIRST's
+[2026 usage data](https://www.firstinspires.org/community-blog/2026-usage-reporting-data), 3,398 of 3,655 teams used Java
+(93.0%), 113 Python (3.1%) and 111 C++ (3.0%). So Java's version of the API has to be the good one, not a translation of Python's.
+
+**Why three native libraries:** a shared C++ core would need Java and Python bindings built for every platform, and most of this
+code is callbacks and commands, which cross languages badly. Native Python and Java have nothing to compile. The cost is
+making each change three times.
+
+**Why Commands is a separate part:** WPILib doesn't allow Commands v2 and v3 in one project, so the main library can't
+need either. Pages, menus and steps with sensors work with no command framework. Commands v3 (Java only) can be added beside v2.
+
+## Layout
+
+```
+schemas/       copied from a raptaboard release, with its widget catalog
+conformance/   cases that every language runs
+python/        the Python package
+wpilib/        Java and C++, one Gradle build, from WPILib's vendor template
+examples/      python/, java/, cpp/: a starter and a showcase robot in each
+docs/          the documentation site
+```
+
+## Installing and publishing
+
+| Language | A team does | We publish |
+| --- | --- | --- |
+| Python | adds `raptaboardlib` to `requires` in `pyproject.toml`, then `python -m robotpy sync` | a pure Python wheel on PyPI |
+| Java, C++ | pastes the vendordep's URL in WPILib VS Code (Manage Vendor Libraries) | a vendordep JSON file, and the builds on Maven Central |
+
+- **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
+  a signing key and proof that we own the `io.github.raptacon` name. *To prove first:* that it takes our C++ builds. If not, a
+  Maven repository on GitHub Pages.
+- **PyPI** through trusted publishing, so there's no password to keep.
+- **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
+  ask once some do. The URL works without it.
+- **A vendordep is for one WPILib version** (`2027.1-1` for the first beta), so each breaking WPILib release needs one of ours, the kickoff release included.
+
+## raptaboard and library versions
+
+raptaboard runs a checklist only when the robot's `/Checkout/Format` is exactly the one it knows (2 today). That worked while both
+changed together. With a published library, updating raptaboard could stop a team's checklists. Before 0.1:
+
+1. raptaboard accepts a range of formats, and says which side to update when they don't match.
+2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
+3. The documentation has a table of which versions work together.
+
+## Tests
+
+1. **Unit tests** in each language.
+2. **Same output:** the showcase robot is the same in every language. Its pages, checklists and menus have to match saved JSON,
+   which is checked against raptaboard's schemas.
+3. **Same behavior:** timelines in `conformance/`, run with a fake clock. Each has inputs (raptaboard's `Run`, sensors, a button,
+   the robot's mode) and what has to come out:
+
+   ```json
+   {"name": "disabling stops the motor",
+    "list": "flywheel", "step": "low",
+    "timeline": [
+      {"at": 0.0, "mode": "utility", "enabled": true, "expect": {"phase": "ready", "motor": false}},
+      {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": true}},
+      {"at": 1.0, "enabled": false, "expect": {"phase": "blocked", "motor": false}},
+      {"at": 1.5, "enabled": true, "expect": {"phase": "blocked", "motor": false}}
+    ]}
+   ```
+
+   (An outline: the exact format comes with the Python work.) Every safety rule gets at least one. These matter most, as they're
+   what keeps three versions of the motor code equally safe.
+4. **Against raptaboard:** each showcase robot runs in the simulator while `raptaboard-cli checkout check --address sim`, from a pinned
+   raptaboard release, looks for mistakes.
+
+Later: a raptaboard command that goes through a whole checklist by itself, to test both sides together.
+
+## CI
+
+| When | What |
+| --- | --- |
+| Pull request | formatting, tests 1 to 4 and the examples, on Linux, in the container WPILib vendor libraries use (`wpilib/systemcore-cross-debian`) |
+| `main` | the same, and the C++ builds for SystemCore and Linux arm64, in the same kind of container |
+| Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
+| Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
+
+**Why one system is enough:** the Python and Java libraries are the same files everywhere, so Linux tests what Windows teams run. Only C++
+is built for each system:
+
+- **Windows** is what most teams use, and a C++ team can't simulate there without a Windows build. So a release makes one. It isn't
+  tested in CI: someone tries the C++ starter on Windows before a release.
+- **macOS** gets no C++ build. C++ teams on a Mac can still build for the robot, but not simulate with this library. Java and Python work on a Mac as anywhere.
+
+## Examples
+
+- **Starter:** one page with a graph and a slider, and a checklist with two steps. Short enough to read in a minute.
+- **Showcase:** a simulated flywheel and feeder that need no hardware. A page with Stream Deck keys and motor controls, a checklist
+  with every kind of step, menus, a notification and controller hints. It's also what the tests run.
+
+robot-2027's `examples/dashboard-test` stays there: it tests raptaboard's widgets, not this library.
+
+## Documentation
+
+An mdBook site, as raptaboard has, on GitHub Pages: install, first page, first checklist, motors and safety, custom checks, and
+version tables. Its code comes from the examples, so CI compiles all of it. Each language also gets an API
+reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists moves here, and its book links to it.
+
+## Order of work
+
+1. **Groundwork**
+   - This plan and [the API page](api.md), reviewed.
+   - raptaboard: accept a range of formats.
+   - A tiny Java and C++ build, published and installed in a new project, to prove the Maven setup.
+2. **Python 0.1:** the code from robot-2027 (after its #57 merges), the new API, the shared tests, the examples, PyPI.
+   Then robot-2027 uses the package and deletes its copy.
+3. **Java:** pages, menus and steps with sensors; then motors.
+4. **C++:** the same.
+5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
+
+| Feature | Python | Java | C++ |
+| --- | --- | --- | --- |
+| Pages and Stream Deck keys | in robot-2027 | | |
+| Checklists: people and sensors | in robot-2027 | | |
+| Menus | in robot-2027 | | |
+| Motors, from steps and pages | in robot-2027 | | |
+| Values from functions | | | |
+| Notifications and choosing tabs | | | |

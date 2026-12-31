@@ -1,0 +1,18 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repo.
+
+raptaboard-lib is the robot side of [raptaboard](https://github.com/tuffinmuffin/raptaboard): pages, checklists,
+menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisions, order of work) and
+`docs/api.md` (the API) first.
+
+- **raptaboard owns the format.** Its `docs/checklists.md` and `schemas/checkout/` say what goes over NetworkTables.
+  The copies here are never edited by hand.
+- **Three native libraries, one behavior.** A change to one language comes with its conformance case, and an entry in
+  `docs/plan.md`'s feature table if the others don't have it yet.
+- **Motor safety rules aren't options:** enabled in Utility mode, no FMS, a controller button read by the robot, a
+  time limit. See "Safety" in raptaboard's `docs/checklists.md`.
+- **Newest WPILib and RobotPy only.** No code for older versions.
+- **CI runs on Linux.** No macOS runners. Windows only to build C++ for a release.
+- Few pull requests: put small related changes in one, as separate commits.
+- Mark tests written by Claude with a comment saying so.
