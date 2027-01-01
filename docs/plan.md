@@ -106,7 +106,7 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
 **Coverage:** each pull request gets a comment with how many lines and branches the Python and Java tests run, compared with `main`, and a full report
-to download. It never fails on a low number: it points at what no test runs, and can't tell whether the rest is checked well. C++ joins once its API is written.
+to download. It never fails on a low number: it points at what no test runs, and can't tell whether the rest is checked well. C++ isn't in it yet.
 
 **Why one system is enough:** the Python and Java libraries are the same files everywhere, so Linux tests what Windows teams run. Only C++
 is built for each system:
@@ -143,16 +143,16 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python and Java.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central (the release job is written, 2027-01-01; to be tried).
-4. **C++:** the same.
+4. **C++:** the same. Pages, menus and steps with sensors are written (2027-01-01).
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
 | Feature | Python | Java | C++ |
 | --- | --- | --- | --- |
-| Pages and Stream Deck keys | yes | yes | |
-| Checklists: people and sensors | yes | yes | |
-| Menus | yes | yes | |
+| Pages and Stream Deck keys | yes | yes | yes |
+| Checklists: people and sensors | yes | yes | yes |
+| Menus | yes | yes | yes |
 | Motors, from steps and pages | yes | yes | |
-| Values from functions | yes | yes | |
-| ElasticLib's notifications and choosing tabs | yes | yes | |
-| Failing functions don't stop a robot | yes | yes | |
-| The code's git commit in reports | yes | yes, on a robot with a few lines of `build.gradle` | |
+| Values from functions | yes | yes | yes |
+| ElasticLib's notifications and choosing tabs | yes | yes | yes |
+| Failing functions don't stop a robot | yes | yes | yes |
+| The code's git commit in reports | yes | yes, on a robot with a few lines of `build.gradle` | in the simulator |

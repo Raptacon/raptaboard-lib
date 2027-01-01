@@ -1,8 +1,8 @@
 # The API
 
 Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. C++ is a proposal: that code
-hasn't been compiled.
+CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **C++ has
+everything but motors**, and isn't released yet; CI compiles its example too.
 
 ## The idea
 
@@ -119,41 +119,38 @@ class Robot(commands2.TimedCommandRobot):
 
 ```cpp
 #include <raptaboard/Raptaboard.hpp>
-#include <raptaboard/CommandsV2.hpp>
 
 using namespace raptaboard;
-using namespace wpi::units::literals;
 
 constexpr auto SETPOINT = "/Tunables/Shooter/setpoint";
 
 Robot::Robot() {
-  const auto a = ControllerButton{0, Button::FACE_DOWN};
   auto speed = rb.Publish("Shooter/speed", [this] { return shooter.GetSpeed(); }, {.unit = "rpm"});
 
   Page page{"flywheel", "Flywheel"};
   page.Row(Graph({speed, Line(SETPOINT, "Wanted")}, {.title = "Speed", .size = {6, 3}}), Gauge(speed, 0, 6000));
   page.Row(Slider(SETPOINT, 0, 6000));
   page.Deck(Step(SETPOINT, 100), Step(SETPOINT, -100));
-  page.Control("Spin at the setpoint", Motion(shooter.FollowSetpoint()), a, 60_s);
 
-  Checklist list{"after-match", "After match", {.when = When::MATCH}};
+  Checklist list{"after-match", "After match", {.when = When::MATCH, .page = page}};
   list.Confirm("look", "Nothing loose or bent");
   list.Enter("battery", "Battery's resting voltage", {.unit = "V", .low = 0, .high = 15});
   list.Watch("beam", "Block the feeder's beam", BeamBreak([this] { return feeder.IsBlocked(); }),
              {.ask = "Does it show broken?"});
-  list.Run("spin", "Spin to 2000 rpm", Motion(shooter.SpinAt(2000)), a, 5_s,
-           {.check = Within([this] { return shooter.GetSpeed(); }, 2000, 50), .page = page.Id()});
 
-  rb.Add(std::move(page));
-  rb.Add(std::move(list));
+  rb.Add(page);
+  rb.Add(list);
   rb.Menu("Auto", Chooser("/Tunables/Auto mode"));
 }
 
 void Robot::RobotPeriodic() {
-  wpi::cmd::CommandScheduler::GetInstance().Run();
   rb.Update();
 }
 ```
+
+Here `rb` is a `Raptaboard` in the robot's class. Still to come: `page.Control(...)` and `list.Run(...)`, for motors.
+
+A `Page` or `Checklist` can be copied, and the copy is the same page: no `std::move`, pointers or references to think about.
 
 ## Everything on `Raptaboard`
 
@@ -178,12 +175,17 @@ Two of these come from Elastic's library: see [Coming from Elastic](#coming-from
 Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()` (now `select_tab(page)`),
 `menu_add(...)` and `menu_remove(...)`. The widgets, keys, checks and steps keep their names.
 
+In C++ every option goes in braces at the end: `rb.Menu("Auto", Chooser("/Tunables/Auto mode", {.hint = "What autonomous runs", .row = 2}))`.
+
 In Java a menu's options are chained, as everywhere: `rb.menu("Auto", chooser("/Tunables/Auto mode").hint("What autonomous runs").row(2))`.
 
 **Names that differ in Java:** `switch` is a word of the language's own, so that widget is `toggleSwitch`. A choice of keys is
 `choices(SETPOINT, choice("Slow", 1000), choice("Fast", 4000))`. Any other raptaboard setting is `.setting("low_below", 11.0)`.
 
-**Which code the robot has** is in every checklist's report. Python finds the git commit by itself, and so does Java in the simulator. WPILib saves no
+**In C++** names start with a capital: `ToggleSwitch`, `BeamBreak`. A choice of keys is `Choices(SETPOINT, {{"Slow", 1000}, {"Fast", 4000}})`, and other
+settings are `.settings = {{"low_below", 11.0}}`.
+
+**Which code the robot has** is in every checklist's report. Python finds the git commit by itself, and so do Java and C++ in the simulator. WPILib saves no
 commit with a Java deploy, so for a robot, copy the block that does it from an example robot's
 [`build.gradle`](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/java/starter/build.gradle). Nothing needs it: without it, the report just doesn't say.
 `new Raptaboard("v1.2")` gives a version of your own.
@@ -200,6 +202,8 @@ page.row(gauge(speed, 0, 6000));
 - **`speed` isn't the number.** It says which topic to show, for widgets. Robot code that wants the number calls `shooter.getSpeed()`, as always.
 - **It goes through WPILib's telemetry,** so the topic is `/Telemetry/Shooter/speed`, and the value is in the robot's log too when that is on. It can be a
   number, a boolean, text, a WPILib type such as a `Pose2d`, or a list of one of those.
+- **WPILib's units in C++:** WPILib's telemetry sends them in SI units, so `20_tps` arrives as 125.7 radians per second. To show turns, return
+  `speed.value()` and give `{.unit = "tps"}`.
 - **A topic that's there already** needs none of this: give a widget its path, such as `"/Telemetry/Shooter/speed"`.
 
 ## Building steps and widgets first
@@ -220,6 +224,7 @@ list.add(beam);
 ```
 
 Python has only the short way: with keywords, a loop or an `if` can pick an option's value before the call. Its widgets are values, so they can be made first.
+C++ is like Python: an option struct such as `WatchOptions` can be made and changed before the call.
 
 `rb.add(list)` is what checks everything and sends it. After changing a list or page later, add it again.
 
@@ -244,6 +249,12 @@ page.hint("Run the intake", Button.FACE_RIGHT, driver).name("driver").how(Hint.H
 ```
 
 There the controller is its number, or one such as a `Gamepad`. A command controller has one of those inside: give `driver.getHID().getHID()`.
+
+In C++ it's any of them, command controllers too:
+
+```cpp
+page.Hint("Run the intake", Button::FACE_RIGHT, driver, {.how = How::HOLD, .name = "driver"});
+```
 
 ## Time
 
@@ -338,7 +349,7 @@ def warm(motor):
     return watch
 ```
 
-Java and C++ have no generators, so there it's an object asked once per loop:
+In Java and C++ it's a function asked once per loop:
 
 ```java
 Check warm = () -> look -> {
@@ -347,6 +358,17 @@ Check warm = () -> look -> {
   if (look.last()) return Progress.fail(now + " °C", "It never warmed up");
   return Progress.waiting("Waiting for the motor to warm up");
 };
+```
+
+```cpp
+Check warm{[this] {
+  return [this](const Look& look) {
+    auto now = std::format("{:.0f} °C", motor.GetTemperature());
+    if (motor.GetTemperature() >= 30) return Progress::Pass(now);
+    if (look.last) return Progress::Fail(now, "It never warmed up");
+    return Progress::Waiting("Waiting for the motor to warm up");
+  };
+}};
 ```
 
 The outer function runs when the step opens, so each try starts fresh.
