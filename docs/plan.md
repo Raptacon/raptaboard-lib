@@ -80,23 +80,10 @@ library, updating raptaboard could then stop a team's checklists. Before 0.1:
 1. **Unit tests** in each language.
 2. **Same output:** the showcase robot is the same in every language. Its pages, checklists and menus have to match saved JSON,
    which is checked against raptaboard's schemas.
-3. **Same behavior:** timelines in `conformance/`, run with a fake clock. Each has inputs (raptaboard's `Run`, sensors, a button,
-   the robot's mode) and what has to come out:
-
-   ```json
-   {"name": "disabling stops the motor",
-    "list": "flywheel", "step": "low",
-    "timeline": [
-      {"at": 0.0, "mode": "utility", "enabled": true, "expect": {"phase": "ready", "motor": false}},
-      {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": true}},
-      {"at": 1.0, "enabled": false, "expect": {"phase": "blocked", "motor": false}},
-      {"at": 1.5, "enabled": true, "expect": {"phase": "blocked", "motor": false}}
-    ]}
-   ```
-
-   (An outline: the exact format comes with the Python work.) Every safety rule gets at least one. These matter most, as they're
-   what keeps three versions of the motor code equally safe.
-4. **Against raptaboard:** each showcase robot runs in the simulator while `raptaboard-cli checkout check --address sim`, from a pinned
+3. **Same behavior:** timelines in [`conformance/`](https://github.com/Raptacon/raptaboard-lib/tree/main/conformance), played with simulated time. Each has
+   inputs (the robot's mode, a button, a sensor, raptaboard) and what has to be true after each one, on every loop until the next. Every motor safety rule
+   has at least one. These matter most, as they're what keeps three versions of the motor code equally safe. *Python plays them.*
+4. **Against raptaboard:** each showcase robot runs in the simulator without a window (`--nogui --ws-server`, which also takes controller input) while `raptaboard-cli checkout check --address sim`, from a pinned
    raptaboard release, looks for mistakes.
 
 5. **Same as ElasticLib:** what `selectTab` and `sendNotification` publish is compared with ElasticLib's own Java and C++ files, from a pinned

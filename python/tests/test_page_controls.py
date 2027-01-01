@@ -338,6 +338,16 @@ class TestOtherCommands:
         robot.loops(2)
         assert robot.says[1].endswith("Also started: normal")
 
+    def test_with_the_robots_commands_turned_off(self, make):
+        robot = make(ready=False)
+        robot.scheduler.disable()
+        robot.mode()
+        robot.open()
+        robot.a()
+        assert robot.says == ("blocked", "The robot's commands are turned off")
+        assert robot.arm.output != "up"
+        robot.scheduler.enable()
+
     def test_a_checklists_step_comes_first(self, make):
         robot = make()
         steps = Checklist("arm", "Arm")
