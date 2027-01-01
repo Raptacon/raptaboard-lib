@@ -37,13 +37,20 @@ struct PublishOptions {
   std::string unit{};
 };
 
+/// Which code the robot has, saved by the build. The example robots'
+/// build.gradle makes a source file with one of these, for reports.
+struct SavedCode {
+  explicit SavedCode(std::string_view code);
+};
+
 /**
  * The robot's side of raptaboard. Make one in the robot's class, and call
  * Update() once per loop.
  */
 class Raptaboard {
  public:
-  /// In the simulator it finds the code's git commit, for reports.
+  /// It finds the code's git commit for reports: in the simulator by itself,
+  /// and on a robot if the build saved it (SavedCode).
   Raptaboard();
 
   /// With your own words for which code this is, such as "v1.2".

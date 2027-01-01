@@ -3,10 +3,10 @@
 #include <format>
 #include <optional>
 #include <string>
-
-#include <wpi/framework/RobotBase.hpp>
+#include <string_view>
 
 #include "Internal.hpp"
+#include "raptaboard/Raptaboard.hpp"
 
 #ifdef _WIN32
 #define popen _popen
@@ -62,8 +62,18 @@ std::string CodeFromGit(const std::string& folder) {
   return code;
 }
 
-std::string FindCode() {
-  return wpi::RobotBase::IsReal() ? "" : CodeFromGit(".");
+/// What the build saved in the robot's program. It's set before main starts.
+static std::string& Saved() {
+  static std::string code;
+  return code;
+}
+
+std::string FindCode(bool isReal) {
+  return isReal ? Saved() : CodeFromGit(".");
 }
 
 }  // namespace raptaboard::detail
+
+raptaboard::SavedCode::SavedCode(std::string_view code) {
+  detail::Saved() = code;
+}
