@@ -6,7 +6,7 @@ raptaboard-lib is the robot side of [raptaboard](https://github.com/tuffinmuffin
 menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisions, order of work) and
 `docs/api.md` (the API) first.
 
-- **raptaboard owns the format.** Its `docs/checklists.md` and `schemas/checkout/` say what goes over NetworkTables.
+- **raptaboard owns the format.** Its `docs/checklists.md` and `schemas/robot/` say what goes over NetworkTables.
   The copies here are never edited by hand.
 - **Three native libraries, one behavior.** A change to one language comes with its case in `conformance/`, and an entry in
   `docs/plan.md`'s feature table if the others don't have it yet.

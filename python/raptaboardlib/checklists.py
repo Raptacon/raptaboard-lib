@@ -592,7 +592,7 @@ class Checklist:
                 raise ChecklistError(f"{self.title}: two different pages have the id {page.id!r}. Make it once.")
 
     def to_dict(self) -> dict[str, Any]:
-        """The list as the dashboard gets it (raptaboard's ``schemas/checkout/list.schema.json``)."""
+        """The list as the dashboard gets it (raptaboard's ``schemas/robot/list.schema.json``)."""
         shown: dict[str, Any] = {"id": self.id, "title": self.title, "when": self.when}
         if self.text:
             shown["text"] = self.text
