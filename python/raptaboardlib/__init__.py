@@ -1,5 +1,5 @@
 """
-The robot's side of raptaboard: dashboard pages, Stream Deck keys, checkout checklists and menus, from robot code.
+The robot's side of raptaboard: dashboard pages, Stream Deck keys, checklists and menus, from robot code.
 
 Make one :class:`Raptaboard` in ``robot.py`` and call its ``update()`` every loop. Describe a page, then add it:
 

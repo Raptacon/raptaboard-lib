@@ -466,7 +466,7 @@ public abstract sealed class Step<S extends Step<S>> {
       var reading = m_check.reading();
       return reading == null
           ? List.of()
-          : List.of(reading.widget(Checkout.READINGS + "/" + list.m_id + "/" + m_id));
+          : List.of(reading.widget(ChecklistRunner.READINGS + "/" + list.m_id + "/" + m_id));
     }
 
     @Override

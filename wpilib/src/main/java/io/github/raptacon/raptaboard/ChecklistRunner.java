@@ -22,7 +22,7 @@ import org.wpilib.networktables.StringSubscriber;
  * <p>raptaboard keeps the lists and the run, so a checklist goes on while the robot is off. The robot does what only it
  * can: it looks at the sensors of the step that's open.
  */
-final class Checkout {
+final class ChecklistRunner {
   /** Where what a check reads is published, under its list's id and its step's. */
   static final String READINGS = "/raptaboard/Checklists/Readings";
 
@@ -50,7 +50,7 @@ final class Checkout {
   /** The step that's open, or null if none is or the robot doesn't have it. */
   private OpenStep m_open;
 
-  Checkout(NetworkTableInstance nt, String code, Failures failures, Consumer<Page> addPage) {
+  ChecklistRunner(NetworkTableInstance nt, String code, Failures failures, Consumer<Page> addPage) {
     m_nt = nt;
     m_code = code;
     m_failures = failures;

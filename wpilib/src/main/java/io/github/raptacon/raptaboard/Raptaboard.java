@@ -55,7 +55,7 @@ public final class Raptaboard {
   private final Menus m_menus;
   private final Elastic.Sender m_elastic;
   private final OpenPage m_open;
-  private final Checkout m_checkout;
+  private final ChecklistRunner m_checklists;
   private final StringPublisher m_deck;
 
   // Kept, as a topic goes away with its publisher.
@@ -99,7 +99,7 @@ public final class Raptaboard {
     m_menus = new Menus(nt);
     m_elastic = new Elastic.Sender(nt);
     m_open = new OpenPage(nt, m_pages);
-    m_checkout = new Checkout(nt, code, failures, this::add);
+    m_checklists = new ChecklistRunner(nt, code, failures, this::add);
     m_deck =
         nt.getStringTopic("/raptaboard/Deck/SelectedTab")
             .publish(PubSubOption.SEND_ALL, PubSubOption.KEEP_DUPLICATES);
@@ -136,7 +136,7 @@ public final class Raptaboard {
    * @throws ChecklistException if it has a mistake, or another one has the same id
    */
   public void add(Checklist checklist) {
-    m_checkout.add(checklist);
+    m_checklists.add(checklist);
   }
 
   /**
@@ -168,7 +168,7 @@ public final class Raptaboard {
    * @throws ChecklistException if it wasn't added
    */
   public void offer(Checklist checklist) {
-    m_checkout.offer(checklist);
+    m_checklists.offer(checklist);
   }
 
   /**
@@ -177,7 +177,7 @@ public final class Raptaboard {
    * @return the run, or an empty map
    */
   public Map<String, Object> run() {
-    return m_checkout.run();
+    return m_checklists.run();
   }
 
   /**
@@ -296,7 +296,7 @@ public final class Raptaboard {
   /** Sends and reads everything once. Call it every loop, in {@code robotPeriodic}. */
   public void update() {
     part("Values", m_values::update);
-    part("Checklists", () -> m_checkout.update(m_clock.getAsDouble()));
+    part("Checklists", () -> m_checklists.update(m_clock.getAsDouble()));
     part("Pages", m_open::update);
   }
 

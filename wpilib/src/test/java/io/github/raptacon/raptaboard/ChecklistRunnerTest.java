@@ -21,7 +21,7 @@ import org.wpilib.simulation.AlertSim;
 
 /** The robot's part of a run, over NetworkTables, with a made-up dashboard, sensors and time. */
 // Tests written by Claude.
-class CheckoutTest extends Tables {
+class ChecklistRunnerTest extends Tables {
   private final Map<String, Object> m_run = new HashMap<>();
   private StringPublisher m_sends;
   private Raptaboard m_rb;

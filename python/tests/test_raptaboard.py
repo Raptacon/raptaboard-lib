@@ -235,7 +235,7 @@ class TestOnARobot:
     def test_an_error_of_the_librarys_own_turns_off_that_part(self, nt, rb, on_a_robot, monkeypatch):
         """Nobody knows of one. If there is, the robot still drives."""
         calls = []
-        monkeypatch.setattr(rb._checkout, "update", lambda: calls.append(1) or 1 / 0)
+        monkeypatch.setattr(rb._checklists, "update", lambda: calls.append(1) or 1 / 0)
         value = math.pi
         rb.publish("x", lambda: value)
         rb.update()
