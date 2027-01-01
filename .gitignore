@@ -11,3 +11,5 @@ coverage/
 __pycache__/
 /examples/java/*/.gradle/
 /examples/java/*/build/
+/examples/cpp/*/.gradle/
+/examples/cpp/*/build/

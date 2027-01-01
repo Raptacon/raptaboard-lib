@@ -43,7 +43,7 @@ jobs:
           - target: systemcore
             image: wpilib/systemcore-cross-debian:trixie
             classifier: linuxsystemcore
-            tasks: build -Ponlylinuxsystemcore
+            tasks: build publish -Ponlylinuxsystemcore
           - target: arm64
             image: wpilib/aarch64-cross-debian:trixie
             classifier: linuxarm64
@@ -63,7 +63,7 @@ jobs:
           path: |
             .gradle-home/caches/modules-2
             .gradle-home/wrapper
-          key: gradle-${{ matrix.target }}-${{ hashFiles('wpilib/*.gradle', 'wpilib/gradle.properties', 'wpilib/gradle/wrapper/*.properties', 'examples/java/*/build.gradle') }}
+          key: gradle-${{ matrix.target }}-${{ hashFiles('wpilib/*.gradle', 'wpilib/gradle.properties', 'wpilib/gradle/wrapper/*.properties', 'examples/java/*/build.gradle', 'examples/cpp/*/build.gradle') }}
       - name: Build
         run: |
           export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
@@ -85,7 +85,21 @@ jobs:
             (cd "$robot" && ./gradlew build --no-daemon --console=plain)
             grep "$(git rev-parse --short=7 HEAD)" "$robot/build/code/raptaboard-code.txt"
           done
-      - name: Play a session with the showcase robot
+          for robot in ../examples/cpp/*/; do
+            cmp build/repos/RaptaboardLib.json "$robot/vendordeps/RaptaboardLib.json"
+            (cd "$robot" && ./gradlew runWpilibUserProgramCatch2TestLinuxx86-64ReleaseGoogleTestExe --no-daemon --console=plain) |
+              tee robot.log
+            grep "1 passed" robot.log  # WPILib's test main also passes with none
+            grep "$(git rev-parse --short=7 HEAD)" "$robot/build/code/RaptaboardCode.cpp"
+          done
+      - name: Build the C++ example robots for a robot
+        if: matrix.target == 'systemcore'
+        run: |
+          export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
+          for robot in ../examples/cpp/*/; do
+            (cd "$robot" && ./gradlew installWpilibUserProgramLinuxsystemcoreReleaseExecutable --no-daemon --console=plain)
+          done
+      - name: Play a session with the showcase robots
         if: matrix.target == 'linux'
         run: |
           export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
@@ -96,6 +110,9 @@ jobs:
           cd ../examples/java/showcase
           /tmp/play/bin/python ../../../scripts/play_showcase.py --check "$cli" -- \
             ./gradlew run -Pheadless --no-daemon --console=plain
+          cd ../../cpp/showcase
+          /tmp/play/bin/python ../../../scripts/play_showcase.py --check "$cli" -- \
+            ./gradlew simulateNative -Pheadless --no-daemon --console=plain
       # Only main saves, so pull requests don't fill the cache.
       - name: Save downloads
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'

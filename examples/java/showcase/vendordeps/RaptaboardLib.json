@@ -16,5 +16,22 @@
     }
   ],
   "jniDependencies": [],
-  "cppDependencies": []
+  "cppDependencies": [
+    {
+      "groupId": "io.github.raptacon",
+      "artifactId": "raptaboardlib-cpp",
+      "version": "0.1.0a3",
+      "libName": "raptaboardlib",
+      "headerClassifier": "headers",
+      "sourcesClassifier": "sources",
+      "sharedLibrary": false,
+      "skipInvalidPlatforms": true,
+      "binaryPlatforms": [
+        "linuxsystemcore",
+        "linuxarm64",
+        "linuxx86-64",
+        "windowsx86-64"
+      ]
+    }
+  ]
 }

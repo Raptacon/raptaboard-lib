@@ -1,0 +1,140 @@
+plugins {
+    id "cpp"
+    id "google-test-test-suite"
+    id "org.wpilib.GradleRIO" version "2027.1-1.1-beta"
+}
+
+// Define my targets (Systemcore) and artifacts (deployable files)
+// This is added by GradleRIO's backing project DeployUtils.
+deploy {
+    targets {
+        systemcore(getTargetTypeClass('Systemcore')) {
+            // Team number is loaded either from the .wpilib/wpilib_preferences.json
+            // or from command line. If not found an exception will be thrown.
+            // You can use getTeamOrDefault(team) instead of getTeamNumber if you
+            // want to store a team number in this file.
+            team = project.wpilib.getTeamNumber()
+            // Use the default systemcore host name. This must be called after setting team
+            // as happens on the line above
+            useDefaultSystemcoreHostName()
+            debug = project.wpilib.getDebugOrDefault(false)
+
+            artifacts {
+                // First part is artifact name, 2nd is artifact type
+                // getTargetTypeClass is a shortcut to get the class type using a string
+
+                wpilibCpp(getArtifactTypeClass('WPILibNativeArtifact')) {
+                }
+
+                // Static files artifact
+                wpilibStaticFileDeploy(getArtifactTypeClass('FileTreeArtifact')) {
+                    files = project.fileTree('src/main/deploy')
+                    directory = '/home/systemcore/deploy'
+                    deleteOldFiles = false // Change to true to delete files on Systemcore that no
+                                           // longer exist in deploy directory of this project
+                }
+            }
+        }
+    }
+}
+
+def deployArtifact = deploy.targets.systemcore.artifacts.wpilibCpp
+
+// Saves the git commit in the robot's program, for raptaboard's checklist reports. Optional: copy this block, and the line
+// with "From saveCode" further down, to your own build.gradle. Without git, or without this, the reports just don't say it.
+def git = { String... args ->
+    try {
+        providers.exec { commandLine(['git', *args]); ignoreExitValue = true }.standardOutput.asText.get()
+    } catch (Exception e) {
+        ''
+    }
+}
+def saveCode = tasks.register('saveCode') {
+    def branch = git('rev-parse', '--abbrev-ref', 'HEAD').trim()
+    def commit = git('rev-parse', '--short=7', 'HEAD').trim()
+    def changes = git('diff', 'HEAD', '--binary', '--no-color', '--no-ext-diff')
+    def code = (branch in ['', 'HEAD'] ? '' : "$branch @ ") + commit
+    code += changes ? " (uncommitted code ${changes.digest('SHA-256').take(6)})" : ''
+    def folder = layout.buildDirectory.dir('code')
+    inputs.property('code', code)
+    outputs.dir(folder)
+    doLast {
+        folder.get().file('RaptaboardCode.cpp').asFile.text = """\
+#include <raptaboard/Raptaboard.hpp>
+
+static const raptaboard::SavedCode code{R"code($code)code"};
+"""
+    }
+}
+tasks.withType(CppCompile).configureEach { dependsOn saveCode }
+
+// This repository's own build of the library (`./gradlew publish` in wpilib/). A robot project of yours doesn't need it.
+repositories {
+    maven { url = file('../../../wpilib/build/repos/releases') }
+}
+
+// Set this to true to enable desktop support.
+def includeDesktopSupport = true
+
+// Set to true to run simulation in debug mode
+wpi.cpp.debugSimulation = false
+
+// -Pheadless has no window, and lets a program be the Driver Station: raptaboard-lib's tests play a session that way.
+def headless = project.hasProperty('headless')
+wpi.sim.addGui().defaultEnabled = !headless
+wpi.sim.addWebsocketsServer().defaultEnabled = headless
+// Enable DS but not by default
+wpi.sim.addDriverstation()
+
+model {
+    components {
+        wpilibUserProgram(NativeExecutableSpec) {
+            targetPlatform wpi.platforms.systemcore
+            if (includeDesktopSupport) {
+                targetPlatform wpi.platforms.desktop
+            }
+
+            sources.cpp {
+                source {
+                    srcDir 'src/main/cpp'
+                    srcDir "$buildDir/code" // From saveCode
+                    include '**/*.cpp', '**/*.cc'
+                }
+                exportedHeaders {
+                    srcDir 'src/main/include'
+                }
+            }
+
+            // Set deploy task to deploy this component
+            deployArtifact.component = it
+
+            // Enable run tasks for this component
+            wpi.cpp.enableExternalTasks(it)
+
+            // Enable simulation for this component
+            wpi.sim.enable(it)
+            // Defining my dependencies. In this case, WPILib (+ friends), and vendor libraries.
+            wpi.cpp.vendor.cpp(it)
+            wpi.cpp.deps.wpilib(it)
+        }
+    }
+    testSuites {
+        wpilibUserProgramCatch2Test(GoogleTestTestSuiteSpec) {
+            testing $.components.wpilibUserProgram
+
+            sources.cpp {
+                source {
+                    srcDir 'src/test/cpp'
+                    include '**/*.cpp'
+                }
+            }
+
+            // Enable run tasks for this component
+            wpi.cpp.enableExternalTasks(it)
+
+            wpi.cpp.vendor.cpp(it)
+            wpi.cpp.deps.wpilib(it)
+            wpi.cpp.deps.catch2(it)
+        }
+    }
+}

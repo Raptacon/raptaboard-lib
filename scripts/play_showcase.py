@@ -11,6 +11,9 @@ The robot has to run in WPILib's simulator with its WebSocket server and no wind
   cd examples/java/showcase
   python ../../../scripts/play_showcase.py -- ./gradlew run -Pheadless
 
+  cd examples/cpp/showcase
+  python ../../../scripts/play_showcase.py -- ./gradlew simulateNative -Pheadless
+
 The Driver Station, the controller and the sensor go through the WebSocket, and raptaboard's part through NetworkTables. So
 it works for a robot in any language. With --check, raptaboard's own tool looks the robot over as well.
 
