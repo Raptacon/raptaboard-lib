@@ -192,8 +192,9 @@ In Java a menu's options are chained, as everywhere: `rb.menu("Auto", chooser("/
 settings are `.settings = {{"low_below", 11.0}}`.
 
 **Which code the robot has** is in every checklist's report. Python finds the git commit by itself, and so do Java and C++ in the simulator. WPILib saves no
-commit with a Java deploy, so for a robot, copy the block that does it from an example robot's
-[`build.gradle`](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/java/starter/build.gradle). Nothing needs it: without it, the report just doesn't say.
+commit with a Java or C++ deploy, so for a robot, copy the block that does it from an example robot's `build.gradle`
+([Java](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/java/starter/build.gradle),
+[C++](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/cpp/starter/build.gradle)). Nothing needs it: without it, the report just doesn't say.
 `new Raptaboard("v1.2")` gives a version of your own.
 
 ## Publishing a value

@@ -119,7 +119,7 @@ is built for each system:
 
 - **Starter:** one page with a graph and a slider, and a checklist with two steps. Short enough to read in a minute.
 - **Showcase:** a simulated flywheel and feeder that need no hardware. A page with Stream Deck keys and motor controls, a checklist
-  with every kind of step, menus, a notification and controller hints. It's also what the tests run. *Both are written in Python.*
+  with every kind of step, menus, a notification and controller hints. It's also what the tests run. *Both are written in all three languages.*
 
 robot-2027's `examples/dashboard-test` stays there: it tests raptaboard's widgets, not this library.
 
@@ -143,7 +143,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python and Java.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central (the release job is written, 2027-01-01; to be tried).
-4. **C++:** the same. Pages, menus, steps and motors are written (2027-01-01). Next: the example robots, then the release.
+4. **C++:** the same. Pages, menus, steps, motors and the example robots are written (2027-01-01). Next: the release, with a Windows build.
 5. **Before 0.1.0:** look again at how `beam_break` and `pressed` judge a signal, in every language. Their job is to see a sensor go on and then off. Now they also
    call 6 changes in a second a wiring fault, and only count it as off after 0.5 s. Nobody chose those numbers for their sensor, or can see or change them.
 6. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
@@ -157,4 +157,4 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 | Values from functions | yes | yes | yes |
 | ElasticLib's notifications and choosing tabs | yes | yes | yes |
 | Failing functions don't stop a robot | yes | yes | yes |
-| The code's git commit in reports | yes | yes, on a robot with a few lines of `build.gradle` | in the simulator |
+| The code's git commit in reports | yes | yes, on a robot with a few lines of `build.gradle` | the same as Java |

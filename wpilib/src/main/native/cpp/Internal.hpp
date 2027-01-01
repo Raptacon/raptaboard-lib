@@ -582,8 +582,9 @@ class ChecklistRunner {
 
 // The code's version
 
-/// Which code the simulator runs, from git. Empty on a robot.
-std::string FindCode();
+/// Which code this is. The simulator asks git. A robot has no git, so there
+/// it's what the build saved, if it did.
+std::string FindCode(bool isReal);
 std::string CodeFromGit(const std::string& folder);
 
 }  // namespace raptaboard::detail

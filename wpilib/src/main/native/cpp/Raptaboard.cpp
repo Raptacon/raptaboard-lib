@@ -330,7 +330,8 @@ class Raptaboard::Impl {
   std::string m_pageStateSent;
 };
 
-Raptaboard::Raptaboard() : Raptaboard{detail::FindCode()} {}
+Raptaboard::Raptaboard()
+    : Raptaboard{detail::FindCode(wpi::RobotBase::IsReal())} {}
 
 Raptaboard::Raptaboard(std::string_view code)
     : Raptaboard{code, wpi::nt::NetworkTableInstance::GetDefault(),

@@ -298,3 +298,11 @@ TEST_CASE("The usual Raptaboard finds the code and NetworkTables by itself") {
   CHECK(detail::TextIn(Parse(sent), "code").value_or("") ==
         detail::CodeFromGit("."));
 }
+
+TEST_CASE("A robot has the code's version from the build") {
+  CHECK(detail::FindCode(true) == "");
+  const SavedCode code{"main @ 4a40603"};
+  CHECK(detail::FindCode(true) == "main @ 4a40603");
+  CHECK(detail::FindCode(false) == detail::CodeFromGit("."));
+  const SavedCode none{""};
+}
