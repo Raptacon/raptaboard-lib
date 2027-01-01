@@ -138,7 +138,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - Topics go under `/raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python and Java.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
-3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); then the example robots; then Maven Central.
+3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central.
 4. **C++:** the same.
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
@@ -151,4 +151,4 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 | Values from functions | yes | yes | |
 | ElasticLib's notifications and choosing tabs | yes | yes | |
 | Failing functions don't stop a robot | yes | yes | |
-| The code's git commit in reports | yes | in the simulator | |
+| The code's git commit in reports | yes | yes, on a robot with a few lines of `build.gradle` | |

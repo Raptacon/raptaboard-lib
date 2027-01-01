@@ -74,8 +74,10 @@ def after_match_list(flywheel: Flywheel, feeder: Checklist, page: Page) -> Check
         "Spin the flywheel to 2000 rpm",
         flywheel.spin_at(2000),
         button=A,
-        limit_s=10,
+        limit_s=20,
         check=within(flywheel.speed, 2000, tolerance=50, for_s=1.0, unit="rpm"),
+        # With a question, it spins on after the check has passed, until A is let go: time to look at the graph.
+        ask="Did the speed settle at 2000 rpm without swinging?",
         page=page,
     )
     return checklist

@@ -17,8 +17,8 @@ public final class Motions {
    * nothing. The robot's command scheduler has to be running.
    *
    * @param command the command, made for this use only, with its subsystem as a requirement, as usual
-   * @param alsoOwn more subsystems to keep the robot's own commands off, such as the drivetrain, so the sticks don't
-   *     drive
+   * @param alsoOwn any other subsystems that must stay still meanwhile. The rest go on as your robot code has it,
+   *     with their default commands
    * @return what a step or a page's button runs
    * @throws IllegalArgumentException if the command has no subsystem
    */

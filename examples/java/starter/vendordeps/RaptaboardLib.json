@@ -1,0 +1,38 @@
+{
+  "fileName": "RaptaboardLib.json",
+  "name": "RaptaboardLib",
+  "version": "0.1.0a2",
+  "wpilibVersion": "2027.1-1",
+  "uuid": "c8d624e0-7b5e-4165-a7f8-a8c77d2c9da4",
+  "mavenUrls": [
+    "https://repo.maven.apache.org/maven2/"
+  ],
+  "jsonUrl": "https://raptacon.github.io/raptaboard-lib/RaptaboardLib.json",
+  "javaDependencies": [
+    {
+      "groupId": "io.github.raptacon",
+      "artifactId": "raptaboardlib-java",
+      "version": "0.1.0a2"
+    }
+  ],
+  "jniDependencies": [],
+  "cppDependencies": [
+    {
+      "groupId": "io.github.raptacon",
+      "artifactId": "raptaboardlib-cpp",
+      "version": "0.1.0a2",
+      "libName": "raptaboardlib",
+      "headerClassifier": "headers",
+      "sourcesClassifier": "sources",
+      "sharedLibrary": false,
+      "skipInvalidPlatforms": true,
+      "binaryPlatforms": [
+        "linuxsystemcore",
+        "linuxarm64",
+        "linuxx86-64",
+        "windowsx86-64",
+        "osxuniversal"
+      ]
+    }
+  ]
+}

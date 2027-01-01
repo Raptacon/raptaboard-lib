@@ -7,5 +7,7 @@ coverage/
 /examples/**/networktables.json*
 /examples/**/simgui*.json
 /examples/**/.venv/
-/examples/**/.wpilib/
+/examples/python/**/.wpilib/
 /examples/**/__pycache__/
+/examples/java/*/.gradle/
+/examples/java/*/build/

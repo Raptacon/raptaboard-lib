@@ -8,6 +8,9 @@ The robot has to run in WPILib's simulator with its WebSocket server and no wind
   cd examples/python/showcase
   python ../../../scripts/play_showcase.py -- python -m robotpy sim --nogui --ws-server
 
+  cd examples/java/showcase
+  python ../../../scripts/play_showcase.py -- ./gradlew run -Pheadless
+
 The Driver Station, the controller and the sensor go through the WebSocket, and raptaboard's part through NetworkTables. So
 it works for a robot in any language. With --check, raptaboard's own tool looks the robot over as well.
 
@@ -197,9 +200,15 @@ def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
     board.step(["after-match"], "spin")
     until("the flywheel step is ready", step(phase="ready"))
     robot.a = True
-    until("holding A runs it until the speed is right", step(phase="done", passed=True))
-    until("and then it stops, with A still down", lambda: board.speed() < 50)
+    until(
+        "holding A runs it until the speed is right",
+        lambda: "The robot saw" in board.json("Checklists/Step").get("message", ""),
+    )
+    time.sleep(1)
+    assert step(phase="running")() and board.speed() > 1900, "it stopped before anyone could look at the speed"
     robot.a = False
+    until("letting go ends the step", step(phase="done", passed=True))
+    until("and stops the flywheel", lambda: board.speed() < 50)
 
 
 def main() -> None:

@@ -44,6 +44,12 @@ class CodeVersionTest {
     assertNotEquals(changed, CodeVersion.fromGit(folder.toFile()), "other code, also uncommitted");
   }
 
+  @Test
+  void savedByTheBuild() {
+    assertEquals("pit @ 4a40603", CodeVersion.saved("/saved-code.txt"));
+    assertEquals("", CodeVersion.saved("/raptaboard-code.txt"), "a project that doesn't save it");
+  }
+
   /** As Python's and C's %g write them. */
   @Test
   void numbersAsText() {

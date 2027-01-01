@@ -444,8 +444,8 @@ class Checklist:
                 operator decides once they've let go, so it needs ``ask``.
             toggle: One press turns the motors on and the next off, for when a person can't hold
                 the button and do the step too. Disabling the robot turns it off as well.
-            also_own: More subsystems to keep the robot's own commands off, such as the
-                drivetrain, so the sticks don't drive.
+            also_own: Any other subsystems that must stay still meanwhile. The rest go on as your
+                robot code has it, with their default commands.
             idle: Runs while the button isn't held. An arm needs one that holds it up, as its
                 default command is off.
             ask: A question for the operator. It shows while they hold the button, so they know what to

@@ -53,8 +53,9 @@ public class Robot extends TimedRobot {
     list.enter("battery", "Battery's resting voltage").unit("V").range(0, 15);
     list.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked))
         .ask("Does it show broken?");
-    list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 5)
+    list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 20)
         .check(within(shooter::getSpeed, 2000, 50))
+        .ask("Did the speed settle?") // It spins on until A is let go, so there's time to look.
         .page(page);
     rb.add(list);
 
@@ -102,8 +103,10 @@ class Robot(commands2.TimedCommandRobot):
         after_match.confirm("look", "Nothing loose or bent")
         after_match.enter("battery", "Battery's resting voltage", unit="V", low=0, high=15)
         after_match.watch("beam", "Block the feeder's beam", beam_break(self.feeder.blocked), ask="Does it show broken?")
-        after_match.run("spin", "Spin to 2000 rpm", self.shooter.spin_at(2000), button=A, limit_s=5,
-                        check=within(self.shooter.speed, 2000, tolerance=50), page=page)
+        after_match.run("spin", "Spin to 2000 rpm", self.shooter.spin_at(2000), button=A, limit_s=20,
+                        check=within(self.shooter.speed, 2000, tolerance=50),
+                        ask="Did the speed settle?",  # It spins on until A is let go, so there's time to look.
+                        page=page)
         self.rb.add(after_match)
 
         self.rb.menu("Auto", chooser("/Tunables/Auto mode"))
@@ -180,8 +183,10 @@ In Java a menu's options are chained, as everywhere: `rb.menu("Auto", chooser("/
 **Names that differ in Java:** `switch` is a word of the language's own, so that widget is `toggleSwitch`. A choice of keys is
 `choices(SETPOINT, choice("Slow", 1000), choice("Fast", 4000))`. Any other raptaboard setting is `.setting("low_below", 11.0)`.
 
-**Which code the robot has** is in every checklist's report. Python finds the git commit by itself. Java does in the simulator only, as WPILib saves no
-commit with a Java deploy; `new Raptaboard("v1.2")` gives one your build knows.
+**Which code the robot has** is in every checklist's report. Python finds the git commit by itself, and so does Java in the simulator. WPILib saves no
+commit with a Java deploy, so for a robot, copy the block that does it from an example robot's
+[`build.gradle`](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/java/starter/build.gradle). Nothing needs it: without it, the report just doesn't say.
+`new Raptaboard("v1.2")` gives a version of your own.
 
 ## Publishing a value
 
@@ -311,7 +316,10 @@ C++. `motion(command)` hands a command to the library. Python takes the command 
 | --- | --- | --- |
 | One press starts it, the next stops it | `toggle=True` | `.toggle()` on the step or control |
 | Something that runs while the button isn't held, such as an arm's hold | `idle=command`, `page.idle(command)` | `.idle(motion(command))`, `page.idle(motion(command))` |
-| Own more subsystems, so that the sticks don't drive | `also_own=[drivetrain]` | `motion(command, drivetrain)` |
+| Keep other subsystems still too, as many as needed | `also_own=[intake, arm]` | `motion(command, intake, arm)` |
+
+A step or page takes over only its commands' own subsystems. **Every other subsystem goes on as your robot code has it in Utility mode,** with its default
+command, so a stick that moves one still does. Name it as above to keep it still, or let your sticks and buttons work only in Teleop.
 
 If `update()` stops being called, the motors stop.
 
