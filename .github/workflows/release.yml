@@ -2,6 +2,7 @@
 # the vendordep file that their teams install from on the documentation's site.
 #
 # Started by hand (Actions > Release > Run workflow), it's a trial: Maven Central checks the files and nothing is published.
+# It needs a version that isn't published yet.
 #
 # PyPI knows this file by its name, and the `pypi` environment by its name (trusted publishing, so there's no password):
 # don't rename either without changing PyPI's settings for raptaboardlib. Maven Central's token and the signing key are secrets of

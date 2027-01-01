@@ -55,8 +55,9 @@ docs/          the documentation site (book.toml)
 - **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
   a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). *To prove first:* that it takes our C++
   builds. If not, a Maven repository on GitHub Pages.
-  - **Only Java is published** until C++ is written, as a version can't be taken back. The vendordep names no C++ until then.
-  - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back.
+  - **Java and C++ go in one upload,** so a version never has only one of them. 0.1.0a3 had only Java.
+  - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back. It refuses a version that's
+    already published, so set the next one first.
   - Its token and the signing key are secrets of the `maven-central` environment, which the same owners approve. The token can expire.
 - **The vendordep file** is on each GitHub release, and the documentation's site has the newest one's.
 - **PyPI** through trusted publishing, so there's no password to keep.
