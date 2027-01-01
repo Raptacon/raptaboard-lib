@@ -12,6 +12,7 @@
 #include <wpi/backend/NetworkTablesTelemetryBackend.hpp>
 #include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/nt/DoubleTopic.hpp>
+#include <wpi/nt/IntegerTopic.hpp>
 #include <wpi/telemetry/TelemetryRegistry.hpp>
 #include <wpi/units/voltage.hpp>
 
@@ -104,6 +105,7 @@ TEST_CASE_METHOD(Running, "Mistakes in values") {
   MISTAKE("already a value named \"/x\"", rb.Publish("/x", speed));
   MISTAKE("a name such as", rb.Publish("/", speed));
   MISTAKE("goes under /Telemetry", rb.Publish("/Telemetry/y", speed));
+  MISTAKE("goes under /Telemetry", rb.Publish("Telemetry", speed));
 }
 
 TEST_CASE_METHOD(Running, "A value that fails stops tests") {
@@ -251,6 +253,8 @@ TEST_CASE("Which code it is, from git") {
   CHECK(code() == changed);  // nothing new
   write("c");
   CHECK(code() != changed);  // other code, also uncommitted
+  Git(folder, "checkout -q -f --detach");
+  CHECK(clean == "pit @ " + code());  // on no branch
   std::filesystem::remove_all(folder);
 }
 
@@ -263,10 +267,34 @@ TEST_CASE("Numbers as text") {
   CHECK(NumberText(1e6) == "1e+06");
   CHECK(NumberText(0.000015) == "1.5e-05");
   CHECK(NumberText(0) == "0");
+  CHECK(NumberText(-std::nan("")) == "nan");
   CHECK(AmountText(1, "turns") == "1.0 turns");
   CHECK(AmountText(1, "") == "1");
   CHECK(AmountText(12346, "rpm") == "1.235e+04 rpm");
   CHECK(AmountText(-std::nan(""), "V") == "nan V");
   CHECK(AmountText(-ENDLESS, "") == "-inf");
   CHECK(SecondsText(0.25_s) == "0.2");
+}
+
+TEST_CASE_METHOD(Tables, "Menu titles become ids") {
+  auto rb = MakeRaptaboard();
+  rb.Menu("(Auto) Mode 2!", Info("/a"));
+  CHECK(Read("/raptaboard/Menus/auto-mode-2").at("title").get_string() ==
+        "(Auto) Mode 2!");
+  MISTAKE("no row 0", rb.Menu("Auto", Info("/a", {.row = 0})));
+}
+
+TEST_CASE("The usual Raptaboard finds the code and NetworkTables by itself") {
+  Raptaboard rb;
+  auto nt = wpi::nt::NetworkTableInstance::GetDefault();
+  CHECK(nt.GetIntegerTopic("/raptaboard/Format").Subscribe(0).Get() > 0);
+  Checklist list{"usual", "Usual"};
+  list.Confirm("it", "Do it");
+  rb.Add(list);
+  rb.Update();
+  auto sent = nt.GetStringTopic("/raptaboard/Checklists/Lists/usual")
+                  .SubscribeEx("json", "{}")
+                  .Get();
+  CHECK(detail::TextIn(Parse(sent), "code").value_or("") ==
+        detail::CodeFromGit("."));
 }

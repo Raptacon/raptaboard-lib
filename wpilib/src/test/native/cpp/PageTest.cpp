@@ -278,3 +278,60 @@ TEST_CASE_METHOD(Tables, "Showing a page") {
   rb.Remove(page);
   CHECK_FALSE(rb.OpenPage());
 }
+
+TEST_CASE("Mistakes with nothing close to suggest") {
+  CHECK_THROWS_WITH(Widget("Xylophone", RPM),
+                    "raptaboard has no widget \"Xylophone\".");
+  MISTAKE("can't show a double topic, only: a table",
+          Widget("Alerts", "/a", {.dataType = "double"}));
+}
+
+TEST_CASE("What a plugin shows isn't checked") {
+  Widget dial{"plugin:My Dial", "/a", {.dataType = "struct:Mine"}};
+  CHECK(detail::Access::Data(dial).settings.at("data_type").get_string() ==
+        "struct:Mine");
+  MISTAKE("needs a topic", Widget("plugin:My Dial"));
+}
+
+TEST_CASE("Colors") {
+  auto color = [](const detail::json& value) {
+    auto light = Light("/a", {.settings = {{"true_color", value}}});
+    return detail::Access::Data(light).settings.at("true_color");
+  };
+  CHECK(color("#00ff10").get_int() == 0xFF00FF10);
+  CHECK(color(4278190080LL).get_int() == 4278190080LL);
+  // Not a color we know: raptaboard decides.
+  for (std::string text : {"red", "#FFF", "1234567", "#GG0000"}) {
+    INFO(text);
+    CHECK(color(text).get_string() == text);
+  }
+}
+
+TEST_CASE("What a key can write") {
+  for (const auto& value :
+       {detail::json{1.5}, detail::json{true}, detail::json{"slow"}}) {
+    auto key = SetKey(SETPOINT, value, "Key");
+    CheckSame("", value,
+              detail::Access::Data(key).settings.at("deck_action").at("value"));
+  }
+}
+
+TEST_CASE("Widgets that only touch aren't on top of each other") {
+  Page page{"p", "P"};
+  page.Row(Label("middle", {.size = {2, 2}, .at = {2, 2}}));
+  page.Row(Label("left", {.size = {2, 2}, .at = {0, 2}}),
+           Label("right", {.size = {2, 2}, .at = {4, 2}}),
+           Label("above", {.size = {2, 2}, .at = {2, 0}}),
+           Label("below", {.size = {2, 2}, .at = {2, 4}}));
+  MISTAKE("is on top of \"middle\"",
+          page.Row(Label("over", {.size = {1, 1}, .at = {3, 3}})));
+  MISTAKE("less than 0", Label("x", {.at = {0, -1}}));
+}
+
+TEST_CASE("A file with only what it has to have") {
+  TemporaryFile file{R"({"tabs": [{"name": "A", "grid_layout": {
+    "containers": [{"title": "W", "x": 128, "y": 0, "width": 128,
+                    "height": 128, "type": "Label"}]}}]})"};
+  auto page = Page::FromFile(file.path, "a");
+  CHECK(PlacesIn(page) == Places{{"W", {1, 0}}});
+}
