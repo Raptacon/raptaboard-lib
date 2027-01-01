@@ -1,0 +1,13 @@
+# raptaboard-lib
+
+Robot code library for [raptaboard](https://tuffinmuffin.github.io/raptaboard/), an FRC driver dashboard.
+From Python, Java or C++, a robot can send raptaboard pages, checklists, menus and messages.
+
+**Status: planning.** There's nothing to install yet.
+
+- [The API](api.md): the same robot in all three languages. A proposal, not finished code.
+- [The plan](plan.md): what gets built, in which order, and how it's tested and published.
+- [Java reference](java/index.html): what the Java library has so far, made from its source.
+
+The library is for WPILib and RobotPy 2027. It's made by FRC Team 3200, Raptacon, under the
+[MIT license](https://github.com/Raptacon/raptaboard-lib/blob/main/LICENSE).

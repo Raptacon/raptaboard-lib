@@ -10,7 +10,20 @@ From Python, Java or C++, a robot can send raptaboard:
 **Status: planning.** There's nothing to install yet. The Python version exists today as the `raptaboard_robot`
 folder in [robot-2027](https://github.com/Raptacon/robot-2027), and moves here first.
 
+Documentation: <https://raptacon.github.io/raptaboard-lib/>
+
 - [The plan](docs/plan.md): what gets built, in which order, and how it's tested and published.
 - [The API](docs/api.md): the same robot in all three languages.
 
-Made by FRC Team 3200, Raptacon. MIT license.
+## Building it
+
+Java and C++ need a JDK 25 and a C++ compiler; Gradle downloads WPILib:
+
+```
+cd wpilib
+./gradlew build publish
+```
+
+That runs the tests and puts the library and its vendordep in `wpilib/build/repos`. `mdbook serve` shows the documentation.
+
+Made by FRC Team 3200, Raptacon. [MIT license](LICENSE); [third-party notices](THIRD-PARTY-NOTICES.md).

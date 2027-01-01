@@ -1,0 +1,17 @@
+# The documentation site: `mdbook build` (mdBook 0.5.4), published to GitHub Pages from main (.github/workflows/ci.yml).
+[book]
+title = "raptaboard-lib"
+description = "Robot code library for raptaboard, in Python, Java and C++"
+authors = ["FRC Team 3200 (Raptacon)"]
+language = "en"
+src = "docs"
+
+[output.html]
+git-repository-url = "https://github.com/Raptacon/raptaboard-lib"
+edit-url-template = "https://github.com/Raptacon/raptaboard-lib/edit/main/{path}"
+site-url = "/raptaboard-lib/"
+
+[build]
+build-dir = "build/book"
+# A page in SUMMARY.md whose file is missing fails the build.
+create-missing = false
