@@ -17,7 +17,7 @@ from typing import Any
 
 from raptaboardlib.checklists import Step
 from raptaboardlib.checks import Ask, Found, Look, Watching
-from raptaboardlib.mistakes import strict
+from raptaboardlib.failures import strict
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ class OpenStep:
             step has ``blocked``, ``ready`` and ``running`` instead of ``waiting``.
         message: What the operator should do now.
         found: How it went, once it's ``done``.
-        mistake: What's wrong in the robot's code, if that failed it.
+        error: What the robot's own check or command failed with, if that decided it.
     """
 
     def __init__(self, step: Step, now: float) -> None:
@@ -59,7 +59,7 @@ class OpenStep:
         self.phase = "waiting"
         self.message = ""
         self.found: Found | None = None
-        self.mistake = ""
+        self.error = ""
         self._waited, self._looked = 0.0, now
         self._answered = False
         self._watching: Watching | None = None
@@ -138,7 +138,7 @@ class OpenStep:
         assert moves is not None
         button, press = moves.button.name, "Press" if moves.toggle else "Hold"
         if hands.failed and self.moving:
-            self._broke(f"The command has a mistake: {hands.failed}")
+            self._broke(f"The command failed: {hands.failed}")
             return
         if hands.blocked or hands.stopped:
             if self.moving and self._seen is not None:
@@ -240,7 +240,7 @@ class OpenStep:
                 raise
             # It must not stop the robot's code.
             logging.exception("The check of step %r failed to run", self.step.id)
-            self._broke(f"The check has a mistake: {type(error).__name__}: {error}")
+            self._broke(f"The check failed: {type(error).__name__}: {error}")
             return
         if not isinstance(said, Ask):
             self.phase, self.message = "waiting", said
@@ -258,9 +258,9 @@ class OpenStep:
             return
         self._decide(found)
 
-    def _broke(self, mistake: str) -> None:
-        self.mistake = mistake
-        self._decide(Found(False, reason=mistake))
+    def _broke(self, error: str) -> None:
+        self.error = error
+        self._decide(Found(False, reason=error))
 
     def _decide(self, found: Found) -> None:
         self._watching, self.found = None, found

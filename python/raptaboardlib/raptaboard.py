@@ -21,10 +21,9 @@ Example:
                 self.rb.update()
 """
 
-import functools
 import json
 from collections.abc import Callable
-from typing import Any, Concatenate, ParamSpec, TypeVar
+from typing import Any
 
 import ntcore
 import wpilib
@@ -35,41 +34,21 @@ from raptaboardlib.checkout import Checkout
 from raptaboardlib.code_version import code_version
 from raptaboardlib.elasticlib import Elastic, Notification
 from raptaboardlib.menus import MenuItem, Menus
-from raptaboardlib.mistakes import Mistake, Reports, first_mistake, strict
+from raptaboardlib.failures import Failures, strict
 from raptaboardlib.open_page import OpenPage
 from raptaboardlib.pages import FORMAT, Page
-from raptaboardlib.values import ROOT, Values
+from raptaboardlib.values import Values
 
 DECK_TAB = "/raptaboard/Deck/SelectedTab"
 """The topic that picks the Stream Deck's tab."""
-
-P = ParamSpec("P")
-T = TypeVar("T")
-
-
-def _careful(
-    method: Callable[Concatenate["Raptaboard", P], T],
-) -> Callable[Concatenate["Raptaboard", P], T | None]:
-    """On a robot, a mistake in a call is told about, and the call does nothing."""
-
-    @functools.wraps(method)
-    def call(self: "Raptaboard", *args: P.args, **kwargs: P.kwargs) -> T | None:
-        try:
-            return method(self, *args, **kwargs)
-        except Exception as error:
-            if strict():
-                raise
-            self._tell(f"call {method.__name__}", f"{method.__name__}(...) did nothing", Mistake(error))
-            return None
-
-    return call
 
 
 class Raptaboard:
     """Everything the robot shows on the dashboard. Make one, in the robot's ``__init__``, and keep it.
 
-    A mistake stops tests and the simulator, saying what to fix. On a robot only what has the mistake is left out,
-    with an alert and a Driver Station message.
+    A page or checklist that can't be right is an error when it's made or added, saying what to fix. When one of the
+    robot's own functions fails while it runs, such as one that reads a sensor, a robot goes on without it, with an
+    alert and a Driver Station message. Tests and the simulator stop.
 
     Args:
         instance: The NetworkTables to use, for a test of its own. Left out, the robot's. :meth:`publish` always uses
@@ -92,24 +71,23 @@ class Raptaboard:
             code = found.text if found else ""
         self._nt = instance or ntcore.NetworkTableInstance.get_default()
         self._clock = clock
-        self._reports = Reports()
+        self._failures = Failures()
         self._stopped: set[str] = set()
         self._format = self._nt.get_integer_topic("/raptaboard/Format").publish()
         self._format.set(FORMAT)
         self._pages: dict[str, Page] = {}
         self._page_topics: dict[str, ntcore.StringPublisher] = {}
-        self._values = Values(self._reports)
+        self._values = Values(self._failures)
         self._menus = Menus(self._nt)
         self._elastic = Elastic(self._nt)
-        self._open = OpenPage(self._nt, self._pages, self._reports)
-        self._checkout = Checkout(self._nt, clock, code, self._reports, self._add_page, self._open.give_way)
+        self._open = OpenPage(self._nt, self._pages, self._failures)
+        self._checkout = Checkout(self._nt, clock, code, self._failures, self._add_page, self._open.give_way)
         self._deck = self._nt.get_string_topic(DECK_TAB).publish(
             ntcore.PubSubOptions(send_all=True, keep_duplicates=True)
         )
 
     # Pages and checklists
 
-    @_careful
     def add(self, page_or_list: Page | Checklist) -> None:
         """Check a page or checklist, and put it on the dashboard.
 
@@ -126,31 +104,11 @@ class Raptaboard:
             ChecklistError: If a list has a mistake, or another one has the same id.
         """
         if isinstance(page_or_list, Page):
-            kind, there = "Page", self._pages.get(page_or_list.id) is page_or_list
+            self._add_page(page_or_list)
         elif isinstance(page_or_list, Checklist):
-            kind, there = "Checklist", page_or_list.mistake is None and self._checkout.has(page_or_list)
+            self._checkout.add(page_or_list)
         else:
             raise PageError(f"add takes a Page or a Checklist, not {page_or_list!r}.")
-        about = f"{kind} {page_or_list.id}"
-        try:
-            mistake = first_mistake([page_or_list])
-            if mistake is None and isinstance(page_or_list, Checklist):
-                mistake = first_mistake([*page_or_list.all_lists(), *page_or_list.pages()])
-            if mistake is None:
-                if isinstance(page_or_list, Page):
-                    self._add_page(page_or_list)
-                else:
-                    self._checkout.add(page_or_list)
-        except Exception as error:
-            if strict():
-                raise
-            mistake = Mistake(error)
-        if mistake is None:
-            self._reports.clear(about)
-            return
-        title = page_or_list.title
-        reason = str(mistake.error).removeprefix(f"{title}: ").removeprefix(f"{title}, ")
-        self._tell(about, f'{kind} "{title}" {"not changed" if there else "left out"}', mistake, reason)
 
     def _add_page(self, page: Page) -> None:
         if not page.placed:
@@ -166,7 +124,6 @@ class Raptaboard:
         self._pages[page.id] = page
         page.published = True
 
-    @_careful
     def remove(self, page: Page) -> None:
         """Take a page off the dashboard, such as when its test ends.
 
@@ -188,7 +145,6 @@ class Raptaboard:
         """The page raptaboard shows now, or None if it shows none of this robot's."""
         return self._open.page
 
-    @_careful
     def offer(self, checklist: Checklist) -> None:
         """Suggest starting a checklist, after a match for example. The dashboard shows a notice; nobody has to.
 
@@ -201,8 +157,7 @@ class Raptaboard:
         Raises:
             ChecklistError: If it wasn't added.
         """
-        if strict() or (checklist.mistake is None and self._checkout.has(checklist)):
-            self._checkout.offer(checklist)
+        self._checkout.offer(checklist)
 
     @property
     def run(self) -> dict[str, Any]:
@@ -228,18 +183,8 @@ class Raptaboard:
         Raises:
             PageError: If there's one with this name already, or `function` isn't one.
         """
-        try:
-            if (mistake := first_mistake([name, function, unit])) is None:
-                return self._values.add(name, function, unit)
-        except Exception as error:
-            if strict():
-                raise
-            mistake = Mistake(error)
-        self._tell(f"value {name}", f'Value "{name}" left out', mistake)
-        # Widgets for it can stay: they show nothing.
-        return f"{ROOT}/{name}"
+        return self._values.add(name, function, unit)
 
-    @_careful
     def menu(self, title: str, item: MenuItem, *, hint: str = "", row: int = 3, warn: bool = False) -> None:
         """Show a menu, checkbox or label at the top of raptaboard's window, or change the one with this title.
 
@@ -258,19 +203,8 @@ class Raptaboard:
         Raises:
             PageError: If the title or hint is too long, there's no such row, or the row is full.
         """
-        about = f"menu {title}"
-        try:
-            if (mistake := first_mistake([item])) is None:
-                self._menus.add(title, item, hint, row, warn)
-                self._reports.clear(about)
-                return
-        except Exception as error:
-            if strict():
-                raise
-            mistake = Mistake(error)
-        self._tell(about, f'Menu "{title}" left out', mistake, str(mistake.error).removeprefix(f"{title}: "))
+        self._menus.add(title, item, hint, row, warn)
 
-    @_careful
     def remove_menu(self, title: str) -> None:
         """Take a menu, checkbox or label away. Does nothing if it isn't there.
 
@@ -279,7 +213,6 @@ class Raptaboard:
         """
         self._menus.remove(title)
 
-    @_careful
     def select_tab(self, tab: str | int | Page) -> None:
         """Show a tab, such as a page when its test is picked. Call it once each time, not every loop.
 
@@ -295,15 +228,12 @@ class Raptaboard:
         """
         if isinstance(tab, Page):
             if self._pages.get(tab.id) is not tab:
-                if tab.mistake is not None:
-                    return
                 raise PageError(f"{tab.title}: add the page before selecting it.")
             # By its topic, as a tab in someone's layout can have the page's title.
             self._elastic.select_tab(f"/raptaboard/Pages/{tab.id}")
         else:
             self._elastic.select_tab(_tab_name(tab))
 
-    @_careful
     def select_deck_tab(self, tab: str | int) -> None:
         """Show a tab on the Stream Deck.
 
@@ -312,7 +242,6 @@ class Raptaboard:
         """
         self._deck.set(_tab_name(tab))
 
-    @_careful
     def send_notification(self, notification: Notification) -> None:
         """Show a message over the dashboard.
 
@@ -338,15 +267,12 @@ class Raptaboard:
                 raise
             # Not tried again until the code restarts, as motors would start and stop with each try.
             self._stopped.add(name)
-            self._tell(f"part {name}", f"{name} stopped until the robot's code restarts", Mistake(error))
+            self._failures.tell(f"part {name}", f"{name} stopped until the robot's code restarts: {error}")
             for release in (self._checkout.release, self._open.release):
                 try:
                     release()
                 except Exception as also:
-                    self._tell(f"release {name}", "Stopping the motors failed", Mistake(also))
-
-    def _tell(self, about: str, what: str, mistake: Mistake, reason: str = "") -> None:
-        self._reports.tell(about, f"{what}: {reason or mistake.error}", mistake.line)
+                    self._failures.tell(f"release {name}", f"Stopping the motors failed: {also}")
 
 
 def _tab_name(tab: str | int) -> str:

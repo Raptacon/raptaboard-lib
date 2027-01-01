@@ -20,7 +20,6 @@ from typing import Any
 
 import wpilib
 
-from raptaboardlib.mistakes import or_broken
 
 BUTTONS = {
     "face_down": "A",
@@ -177,7 +176,6 @@ def in_use(port: int, place: str) -> Callable[[], bool]:
     return lambda: pad.is_connected() and used()
 
 
-@or_broken
 def controller_button(
     controller: Any, button: wpilib.Gamepad.Button, *, label: str = "", name: str = ""
 ) -> ControllerButton:

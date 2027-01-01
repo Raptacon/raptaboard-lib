@@ -35,7 +35,6 @@ from dataclasses import dataclass
 import ntcore
 
 from raptaboardlib.catalog import PageError
-from raptaboardlib.mistakes import or_broken
 from raptaboardlib.widgets import check_topic
 
 MOST = {1: 2, 2: 2, 3: 6}
@@ -61,7 +60,6 @@ class MenuItem:
     topic: str
 
 
-@or_broken
 def chooser(topic: str) -> MenuItem:
     """A menu of a chooser's names, to pick one. It's orange until the robot has the pick.
 
@@ -72,7 +70,6 @@ def chooser(topic: str) -> MenuItem:
     return MenuItem("choices", check_topic(topic).rstrip("/"))
 
 
-@or_broken
 def checkbox(topic: str) -> MenuItem:
     """A checkbox for a boolean the dashboard may change, such as one from ``tunables.add_boolean``.
 
@@ -82,7 +79,6 @@ def checkbox(topic: str) -> MenuItem:
     return MenuItem("checkbox", check_topic(topic))
 
 
-@or_broken
 def info(topic: str) -> MenuItem:
     """A value to read: text, a number or a boolean.
 

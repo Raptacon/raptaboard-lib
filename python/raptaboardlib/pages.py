@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 
 from raptaboardlib.catalog import DECKS, PageError
 from raptaboardlib.controls import BUTTONS, STICKS, in_use, place_of, port_of
-from raptaboardlib.mistakes import Mistake, first_mistake, remembered, strict
 from raptaboardlib.widgets import Widget
 
 if TYPE_CHECKING:
@@ -91,20 +90,16 @@ class Page:
         scale: How big it's drawn: a percentage such as ``75``, or ``"fit"`` to fill the window. ``None``
             for the usual size, or smaller if it doesn't fit.
         published: Whether the page is on the dashboard now.
-        mistake: The first mistake met on a robot, which leaves the page out. Elsewhere it's an error at once.
     """
 
-    id = title = "?"
-    published = False
-    mistake: Mistake | None = None
-
-    @remembered
     def __init__(self, id: str, title: str) -> None:
-        self.id, self.title = id, title
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id):
             raise PageError(f"Page id {id!r} can only have small letters, digits and '-' (64 at most).")
         if not title.strip():
             raise PageError("A page needs a title.")
+        self.id = id
+        self.title = title
+        self.published = False
         self.placed: list[Placed] = []
         self.decks: dict[str, list[Placed]] = {}
         self.controls: Controls | None = None
@@ -122,7 +117,6 @@ class Page:
                 )
         self.placed.append((widget, at))
 
-    @remembered
     def row(self, *widgets: Widget) -> None:
         """Add widgets left to right, below everything already on the page.
 
@@ -143,7 +137,6 @@ class Page:
                 self._place(widget, (column, top))
                 column += widget.page_size()[0]
 
-    @remembered
     def deck(self, *keys: Key, models: Iterable[str] | None = None) -> None:
         """Set the page's Stream Deck keys, the most important first.
 
@@ -160,8 +153,6 @@ class Page:
         every: list[Widget] = []
         for key in keys:
             every.extend([key] if isinstance(key, Widget) else key)
-        if (broken := first_mistake(every)) is not None:
-            raise broken.error
         if not every:
             raise PageError(f"{self.title}: deck needs at least one key.")
         arranged: dict[str, list[Placed]] = {}
@@ -179,7 +170,6 @@ class Page:
             arranged[model] = placed
         self.decks.update(arranged)
 
-    @remembered
     def deck_for(self, model: str, *keys: Key) -> None:
         """Set one Stream Deck model's keys, in place of what :meth:`deck` arranged for it.
 
@@ -191,7 +181,6 @@ class Page:
         """
         self.deck(*keys, models=[model])
 
-    @remembered
     def hint(
         self,
         title: str,
@@ -261,7 +250,6 @@ class Page:
             self._hint_lights[len(self.hints)] = in_use(port, place)
         self.hints.append({"title": title.strip(), "hint": True, "control": how or usual, "controller": which})
 
-    @remembered
     def control(
         self,
         title: str,
@@ -314,7 +302,6 @@ class Page:
         """
         self._get_controls().add(title, command, button, limit_s, toggle, tuple(also_own))
 
-    @remembered
     def idle(self, command: "Command") -> None:
         """Run `command` while the page has its subsystems and no button is held.
 
@@ -401,17 +388,6 @@ class Page:
                 rb.add(page)
         """
         try:
-            return cls._read(path, id, tab)
-        except Exception as error:
-            if strict():
-                raise
-            page = cls(id, str(tab or id))
-            page.mistake = page.mistake or Mistake(error)
-            return page
-
-    @classmethod
-    def _read(cls, path: str | Path, id: str, tab: str | None) -> "Page":
-        try:
             layout = json.loads(Path(path).read_text(encoding="utf-8"))
             tabs = {t["name"]: t for t in layout["tabs"] if "deck" not in t}
             if tab is None and len(tabs) == 1:
@@ -419,8 +395,6 @@ class Page:
             if tab not in tabs:
                 raise PageError(f"{path}: choose a tab with tab=..., one of: {', '.join(tabs)}.")
             page = cls(id, tab)
-            if page.mistake is not None:
-                return page
             cell = layout.get("grid_size", CELL)
             page.scale = tabs[tab].get("scale")
             grid = tabs[tab]["grid_layout"]

@@ -13,7 +13,7 @@ import commands2
 
 from raptaboardlib.catalog import PageError
 from raptaboardlib.controls import ControllerButton
-from raptaboardlib.mistakes import Reports
+from raptaboardlib.failures import Failures
 from raptaboardlib.motors import (
     LOOPS_WITHOUT_WORD,
     Others,
@@ -109,11 +109,11 @@ class PageMotors:
     """Runs what the open page's buttons ask for.
 
     Args:
-        reports: Told when a command fails on a robot.
+        failures: Told when a command fails on a robot.
     """
 
-    def __init__(self, reports: Reports) -> None:
-        self._reports = reports
+    def __init__(self, failures: Failures) -> None:
+        self._failures = failures
         self._others = Others("a page's button")
         self._up: Controls | None = None
         self._down: set[Control] = set()
@@ -172,14 +172,15 @@ class PageMotors:
         if running is None:
             if new:
                 self._running, self._ran_from, self._why_stopped = new[0], now, ""
+                self._failures.clear(f'{page.page.title}, "{new[0].title}"')
         elif running not in there:
             self._stop("Its controller was unplugged")
         elif running.toggle and running in new or not running.toggle and running not in pressed:
             self._stop("")
         elif page.owner.failed:
             about = f'{page.page.title}, "{running.title}"'
-            self._reports.tell(f"control {about}", f"{about} stopped: its command has a mistake: {page.owner.failed}")
-            self._stop(f"{running.title}: its command has a mistake: {page.owner.failed}")
+            self._failures.tell(about, f"{about} stopped: its command failed: {page.owner.failed}")
+            self._stop(f"{running.title}: its command failed: {page.owner.failed}")
         elif page.owner.finished:
             self._stop(f"{running.title}: done")
         elif now - self._ran_from >= running.limit_s:

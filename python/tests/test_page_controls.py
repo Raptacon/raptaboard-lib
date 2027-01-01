@@ -480,7 +480,7 @@ def test_a_controller_with_a_name(make):
     robot.rb.remove(page)
 
 
-def test_a_command_with_a_mistake_on_a_robot(make, on_a_robot):
+def test_a_command_that_fails_on_a_robot(make, on_a_robot):
     robot = make(ready=False)
     page = Page("bad", "Bad")
     page.row(label("X"))
@@ -498,7 +498,7 @@ def test_a_command_with_a_mistake_on_a_robot(make, on_a_robot):
     robot.loops(5)
     assert stops == [True], "stopped once, and not started again while the button is down"
     assert robot.says[0] == "blocked" and "no such motor" in robot.says[1]
-    assert on_a_robot() == ['Bad, "Up" stopped: its command has a mistake: AttributeError: no such motor']
+    assert on_a_robot() == ['Bad, "Up" stopped: its command failed: AttributeError: no such motor']
 
 
 def test_the_motors_stop_when_update_isnt_called(make):

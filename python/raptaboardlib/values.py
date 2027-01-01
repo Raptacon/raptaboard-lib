@@ -11,7 +11,7 @@ from typing import Any
 import telemetry
 
 from raptaboardlib.catalog import PageError
-from raptaboardlib.mistakes import Reports, strict
+from raptaboardlib.failures import Failures, strict
 
 ROOT = "/Telemetry"
 """Where WPILib's telemetry puts everything."""
@@ -52,11 +52,11 @@ class Values:
     """Every function to call, and where its value goes.
 
     Args:
-        reports: Told when one fails on a robot.
+        failures: Told when one fails on a robot.
     """
 
-    def __init__(self, reports: Reports) -> None:
-        self._reports = reports
+    def __init__(self, failures: Failures) -> None:
+        self._failures = failures
         self._all: dict[str, _Value] = {}
 
     def add(self, name: str, function: Callable[[], Any], unit: str) -> str:
@@ -76,12 +76,13 @@ class Values:
 
     def update(self) -> None:
         """Call every function, and send what it returns."""
-        for name, about in list(self._all.items()):
+        for name, about in self._all.items():
             try:
                 _send(name, about.function(), about)
+                self._failures.clear(f"value {name}")
             except Exception as error:
                 if strict():
                     error.add_note(f"This was the function given to publish({name!r}, ...).")
                     raise
-                del self._all[name]
-                self._reports.tell(f"value {name}", f'Value "{name}" stopped: {type(error).__name__}: {error}')
+                # Tried again every loop, as a sensor can come back.
+                self._failures.tell(f"value {name}", f'Value "{name}" fails: {type(error).__name__}: {error}')

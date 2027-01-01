@@ -160,4 +160,4 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 | Motors, from steps and pages | yes | | |
 | Values from functions | yes | | |
 | ElasticLib's notifications and choosing tabs | yes | | |
-| Mistakes left out on a robot | yes | | |
+| Failing functions don't stop a robot | yes | | |

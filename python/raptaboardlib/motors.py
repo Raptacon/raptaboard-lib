@@ -22,7 +22,7 @@ import wpilib
 
 from raptaboardlib.checklists import ChecklistError, Step
 from raptaboardlib.controls import ControllerButton, on_controller
-from raptaboardlib.mistakes import strict
+from raptaboardlib.failures import strict
 from raptaboardlib.open_step import Hands
 
 LOOPS_WITHOUT_WORD = 3
@@ -137,7 +137,7 @@ class Owner(commands2.Command):
             if strict():
                 raise
             # It must not stop the robot's code. Its motors stop, and it isn't started again until the button is let go.
-            logging.exception("%s: a command has a mistake", self.get_name())
+            logging.exception("%s: a command failed", self.get_name())
             self.failed, self._over = f"{type(error).__name__}: {error}", self._running or self._told
             self._stop(interrupted=True)
 
@@ -172,7 +172,7 @@ class Owner(commands2.Command):
         except Exception as error:
             if strict():
                 raise
-            logging.exception("%s: a command has a mistake in its end", self.get_name())
+            logging.exception("%s: a command failed while ending", self.get_name())
             self.failed = f"{type(error).__name__}: {error}"
 
 

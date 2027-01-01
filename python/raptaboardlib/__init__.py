@@ -16,8 +16,7 @@ It's then a tab in raptaboard, shown by its "Robot pages" checkbox (from version
 writes a layout file instead, which raptaboard opens like any other, with no robot.
 
 A page is ordinary Python, so a loop can make one row per swerve module. A mistake (a misspelled setting, two widgets
-on top of each other) fails in ``python -m robotpy test``. On a robot only the page with the mistake is left out, with
-an alert that says why.
+on top of each other) fails in ``python -m robotpy test`` instead of at an event.
 
 A checklist takes the pit crew through checking the robot, one step at a time.
 Some steps ask a person, and some the robot decides by watching its sensors:

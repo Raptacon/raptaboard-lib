@@ -319,26 +319,22 @@ Check warm = () -> look -> {
 
 The outer function runs when the step opens, so each try starts fresh.
 
-## Mistakes
+## When something goes wrong
 
-**On a robot, everything that works keeps working.** A dashboard mistake must not stop a robot at an event.
+**A page or checklist that can't be right** is an ordinary error, everywhere: a misspelled setting, two widgets on top of each other, the same id
+twice. It's the same every time the code starts, so the simulator and the tests find it before the robot does. Nothing guards against skipping them.
 
-| Mistake | In tests and the simulator | On a robot |
+**One of the robot's own functions that fails while it runs** is different: a sensor that can't be read, or a loose CAN wire, may happen only on the robot. That
+must not stop it at an event.
+
+| What fails | In tests and the simulator | On a robot |
 | --- | --- | --- |
-| A page or list that can't be right: a misspelled setting, two widgets on top of each other | stops the program, saying what to fix | only that page or list is left out |
-| A function of the robot's fails while running: one given to `publish`, a check, or a command of a step or page | the same | that value stops, or that step or button; its motors stop |
+| A function given to `publish` | stops the program with the error | nothing is sent until it works again |
+| A step's check, or its command | the same | the step fails, and its motors stop |
+| The command of a page's button | the same | its motors stop, until the button is pressed again |
 
-These are nearly always programming errors, and the first kind is the same every time the code starts. So `robotpy test`, `./gradlew test` or the simulator finds it before
-the robot does.
-
-A list with a mistake in one step, in a list inside it, or in a page that goes with it, is left out whole. A checklist that quietly misses a step would be worse than none.
-
-**What was left out is never silent.** On a robot, each one gives:
-
-- a WPILib alert, which any dashboard's alerts widget shows: `Page "Flywheel" left out: Radial Gauge has no setting 'max_valeu'. Did you mean 'max_value'?`
-- the same in the Driver Station's messages and the robot's log, with the line of code.
-
-This is new: `raptaboard_robot` always raises an error, on a robot too.
+On a robot each one gives a WPILib alert, which any dashboard's alerts widget shows, such as `Value "Shooter/speed" fails: OSError: CAN timeout`, and a message in the
+Driver Station. The alert goes away once it works again.
 
 ## Settled in review
 
@@ -346,5 +342,6 @@ This is new: `raptaboard_robot` always raises an error, on a robot too.
 
 1. `value(...)` is now `publish(...)`, as it was easy to take for something to read, and `getRpm` for a unit. Units have an option of their own.
 2. Chained options stay. Making a step first, changing it and adding it works too.
-3. A broken page or list is left out on a robot, always with a message.
+3. ~~A broken page or list is left out on a robot, always with a message.~~ Changed on #8: it's an error there too, as tests find it first.
+   Only what fails while running is handled on a robot.
 4. Java takes seconds or WPILib's `Time`.

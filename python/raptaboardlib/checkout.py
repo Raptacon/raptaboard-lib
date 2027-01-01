@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import ntcore
 
 from raptaboardlib.checklists import READINGS, Checklist, ChecklistError, Step
-from raptaboardlib.mistakes import Reports
+from raptaboardlib.failures import Failures
 from raptaboardlib.open_step import OpenStep
 from raptaboardlib.pages import Page
 
@@ -36,7 +36,7 @@ class Checkout:
         nt: The NetworkTables to use.
         clock: Gives the time, seconds.
         code: Which code the robot has, for the reports. Empty for none.
-        reports: Told when a step's check or command fails on a robot.
+        failures: Told when a step's check or command fails on a robot.
         add_page: Puts a page that goes with a list on the dashboard.
         give_way: Called while a step needs its motors: a page's controls let go.
 
@@ -50,13 +50,13 @@ class Checkout:
         nt: ntcore.NetworkTableInstance,
         clock: Callable[[], float],
         code: str,
-        reports: Reports,
+        failures: Failures,
         add_page: Callable[[Page], None],
         give_way: Callable[[], None],
     ) -> None:
         self._code = {"code": code} if code else {}
         self._nt = nt
-        self._reports, self._add_page, self._give_way = reports, add_page, give_way
+        self._failures, self._add_page, self._give_way = failures, add_page, give_way
         self._clock = clock
         self._lists: dict[str, Checklist] = {}
         self._published: dict[str, ntcore.StringPublisher] = {}
@@ -140,8 +140,10 @@ class Checkout:
             hands = self._get_motors().look(doing.step) if doing.step.moves is not None else None
             doing.update(now, answered=self.run.get("answered") is True, hands=hands)
             self._show_reading(doing.step)
-            if doing.mistake:
-                self._reports.tell(f"step {doing.step.id}", f'Step "{doing.step.title}" failed: {doing.mistake}')
+            if doing.error:
+                self._failures.tell(f"step {doing.step.id}", f'Step "{doing.step.title}" failed: {doing.error}')
+            elif doing.found is not None:
+                self._failures.clear(f"step {doing.step.id}")
         if self._motors is not None:
             # Until the step is closed, also while the operator answers: normal buttons stay off its subsystems.
             self._motors.follow(doing.step if doing is not None else None, doing is not None and doing.moving)

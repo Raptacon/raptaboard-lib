@@ -532,7 +532,7 @@ class TestMistakes:
             robot.rb.add(bad)
 
 
-class TestACommandWithAMistake:
+class TestACommandThatFails:
     """One that raises an error, such as a misspelled name in a team's own command."""
 
     def bad(self, robot, at="run"):
@@ -566,8 +566,8 @@ class TestACommandWithAMistake:
         self.bad(robot)
         robot.hold()
         assert robot.flywheel.output == "stopped"
-        assert robot.found == (False, "The command has a mistake: AttributeError: no such motor")
-        assert on_a_robot() == ['Step "Go" failed: The command has a mistake: AttributeError: no such motor']
+        assert robot.found == (False, "The command failed: AttributeError: no such motor")
+        assert on_a_robot() == ['Step "Go" failed: The command failed: AttributeError: no such motor']
         robot.hold(False)
         robot.close()
         robot.wait(0.1)

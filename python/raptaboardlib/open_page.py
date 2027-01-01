@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import ntcore
 
-from raptaboardlib.mistakes import Reports
+from raptaboardlib.failures import Failures
 from raptaboardlib.pages import Page
 
 if TYPE_CHECKING:
@@ -34,11 +34,11 @@ class OpenPage:
     Args:
         nt: The NetworkTables to use.
         pages: The pages on the dashboard, by id.
-        reports: Told when a control's command fails on a robot.
+        failures: Told when a control's command fails on a robot.
     """
 
-    def __init__(self, nt: ntcore.NetworkTableInstance, pages: dict[str, Page], reports: Reports) -> None:
-        self._pages, self._reports = pages, reports
+    def __init__(self, nt: ntcore.NetworkTableInstance, pages: dict[str, Page], failures: Failures) -> None:
+        self._pages, self._failures = pages, failures
         self._open = nt.get_string_topic(OPEN_PAGE).subscribe("")
         self._state = nt.get_string_topic(STATE).publish_ex("json", {})
         self._sent = ""
@@ -56,7 +56,7 @@ class OpenPage:
             # Here, not at the top: a team without commands2 can still have pages with no controls.
             from raptaboardlib.page_controls import PageMotors
 
-            self._motors = PageMotors(self._reports)
+            self._motors = PageMotors(self._failures)
 
     def give_way(self) -> None:
         """A checklist's step needs its motors now."""

@@ -307,12 +307,12 @@ class TestChecks:
         bench.wait(3.1)
         assert bench.found == (False, "Took longer than 3 s")
 
-    def test_a_check_with_a_mistake_stops_tests(self):
+    def test_a_check_that_fails_stops_tests(self):
         with pytest.raises(ZeroDivisionError) as caught:
             Bench(one("watch", seen(lambda: 1 / 0)))
         assert "the check of the step" in caught.value.__notes__[0]
 
-    def test_a_check_with_a_mistake_fails_the_step_not_the_robot(self, on_a_robot):
+    def test_a_check_that_fails_fails_the_step_not_the_robot(self, on_a_robot):
         bench = Bench(one("watch", seen(lambda: 1 / 0)))
         passed, reason = bench.found
         assert not passed and "division by zero" in reason
@@ -577,8 +577,8 @@ class TestOnNetworkTables:
         assert moved_so_far.get() == 0.75
         # A sensor that can't be read fails its step, and the robot goes on.
         says = dashboard.open("odd", ["arm"])
-        assert says["passed"] is False and "mistake" in says["reason"]
-        assert on_a_robot() == ['Step "Odd" failed: The check has a mistake: ZeroDivisionError: division by zero']
+        assert says["passed"] is False and "failed" in says["reason"]
+        assert on_a_robot() == ['Step "Odd" failed: The check failed: ZeroDivisionError: division by zero']
 
     @pytest.mark.parametrize(
         "text", ["", "hello", "[]", "{}", "3", '{"open": true}', '{"open": "yes", "step": "beam"}']

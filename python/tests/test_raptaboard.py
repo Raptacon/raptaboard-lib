@@ -24,7 +24,6 @@ from raptaboardlib import (
     Raptaboard,
     elasticlib,
     gauge,
-    info,
     label,
 )
 
@@ -201,123 +200,39 @@ class TestPages:
 
 
 class TestOnARobot:
-    """Whatever works keeps working, and what was left out is never silent."""
+    """What fails while it runs, such as a sensor, doesn't stop the robot."""
 
-    @pytest.fixture(autouse=True)
-    def _robot(self, on_a_robot):
-        self.alerts = on_a_robot
+    def test_a_value_that_comes_and_goes(self, nt, rb, on_a_robot, caplog):
+        works, calls = [False], []
 
-    def test_a_misspelled_setting_leaves_out_its_page_only(self, nt, rb, caplog):
-        bad = Page("flywheel", "Flywheel")
-        bad.row(label("Fine"), gauge("/Telemetry/rpm", 0, 6000, max_valeu=1))
-        bad.row(label("After it"))
-        rb.add(bad)
-        rb.add(page())
-        assert not nt.get_topic("/raptaboard/Pages/flywheel").exists()
-        assert nt.get_topic("/raptaboard/Pages/one").exists()
-        says = "Page \"Flywheel\" left out: Radial Gauge has no setting 'max_valeu'. Did you mean 'max_value'?"
-        assert self.alerts() == [says]
-        line = TestOnARobot.test_a_misspelled_setting_leaves_out_its_page_only.__code__.co_firstlineno + 2
-        assert f"{says} (test_raptaboard.py:{line})" in caplog.text
-        rb.select_tab(bad)
-        rb.remove(bad)
-        rb.update()
-        assert len(self.alerts()) == 1, "the page's users say nothing more"
+        def flaky():
+            if not works[0]:
+                raise OSError("CAN timeout")
+            return 5
 
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: Page("Bad id", "Bad"),
-            lambda: Page("bad"),
-            lambda: Page.from_file("gone.json", "bad"),
-            lambda: Page("bad", "Bad"),
-            lambda: Checklist("Bad id", "Bad"),
-            lambda: Checklist("bad", "Bad", wen="match"),
-            lambda: Checklist("bad", "Bad"),
-        ],
-    )
-    def test_ones_that_cant_be_made(self, rb, make):
-        made = make()
-        rb.add(made)
-        rb.add(made)
-        (alert,) = self.alerts()
-        assert "left out" in alert
-        rb.update()
-
-    def test_using_what_couldnt_be_made_does_no_harm(self, rb):
-        bad = Checklist("Bad id", "Bad")
-        bad.confirm("a", "A")
-        bad.sublist(Checklist("fine", "Fine"))
-        rb.offer(bad)
-        broken = gauge("no slash", 0, 1)
-        assert not broken.settings.get("x")
-        worse = Page("Bad id", "Bad")
-        worse.row(broken)
-        worse.deck([broken])
-        worse.hint("X", "face_up", controller=0)
-        assert worse.published is False
-
-    def test_deck_keys_from_a_generator(self, rb):
-        bad = page()
-        bad.deck(label(name, colour="#FFFFFF") for name in ("a", "b"))
-        rb.add(bad)
-        assert "no setting 'colour'" in self.alerts()[0]
-
-    def test_a_list_with_a_mistake_anywhere_is_left_out_whole(self, nt, rb):
-        inner = Checklist("inner", "Inner")
-        inner.confirm("a", "A")
-        outer = Checklist("outer", "Outer")
-        outer.sublist(inner)
-        inner.confirm("a", "The same id")
-        rb.add(outer)
-        assert not nt.get_topic("/raptaboard/Checklists/Lists/outer").exists()
-        assert not nt.get_topic("/raptaboard/Checklists/Lists/inner").exists()
-        assert "already has a step with that id" in self.alerts()[0]
-
-    def test_a_steps_widgets(self, rb):
-        bad = Checklist("bad", "Bad")
-        bad.confirm("a", "A", widgets=(gauge(topic, 0, 1) for topic in ("/a", "b")))
-        rb.add(bad)
-        assert "must be a full path" in self.alerts()[0]
-
-    def test_a_page_that_goes_wrong_later_stays_as_it_was(self, nt, rb):
-        one = page()
-        rb.add(one)
-        before = nt.get_string_topic("/raptaboard/Pages/one").subscribe("")
-        was = before.get()
-        one.row(gauge("bad", 0, 1))
-        rb.add(one)
-        assert before.get() == was
-        assert self.alerts()[0].startswith('Page "One" not changed: ')
-
-    def test_menus(self, nt, rb):
-        rb.menu("Code", info("no slash"))
-        assert self.alerts()[0].startswith('Menu "Code" left out: ')
-        rb.menu("Code", info("/Telemetry/Code"))
-        assert self.alerts() == []
-        assert nt.get_topic("/raptaboard/Menus/code").exists()
-        rb.menu("Code")
-        assert "menu(...) did nothing" in self.alerts()[0]
-
-    def test_a_value_that_stops(self, nt, rb):
-        calls = []
-
-        def bad():
-            calls.append(1)
-            return 1 / (2 - len(calls))
-
-        rb.publish("bad", bad)
-        rb.publish("good", lambda: len(calls))
-        rb.publish("good", lambda: 0)
-        assert rb.publish("not a function", 3) == "/Telemetry/not a function"
-        for _ in range(4):
+        rb.publish("flaky", flaky)
+        rb.publish("good", lambda: calls.append(1) or len(calls))
+        shown = nt.get_double_topic("/Telemetry/flaky").subscribe(-1.0)
+        for _ in range(3):
+            works[0] = False
             rb.update()
-        assert len(calls) == 2, "not called again"
-        assert nt.get_double_topic("/Telemetry/good").subscribe(-1.0).get() == 2.0
-        assert 'Value "bad" stopped: ZeroDivisionError: division by zero' in self.alerts()
-        assert len(self.alerts()) == 3
+            assert on_a_robot() == ['Value "flaky" fails: OSError: CAN timeout']
+            works[0] = True
+            rb.update()
+            assert on_a_robot() == []
+            assert shown.get() == 5.0
+        assert len(calls) == 6, "the others go on"
+        said = [record for record in caplog.records if 'Value "flaky" fails' in record.getMessage()]
+        assert len(said) == 1, "the Driver Station is told once"
 
-    def test_an_error_of_the_librarys_own_turns_off_that_part(self, nt, rb, monkeypatch):
+    def test_a_page_that_cant_be_right_is_an_error_there_too(self, rb, on_a_robot):
+        with pytest.raises(PageError, match="Did you mean 'max_value'"):
+            gauge("/a", 0, 1, max_valeu=1)
+        with pytest.raises(PageError, match="add a widget"):
+            rb.add(Page("empty", "Empty"))
+        assert on_a_robot() == []
+
+    def test_an_error_of_the_librarys_own_turns_off_that_part(self, nt, rb, on_a_robot, monkeypatch):
         """Nobody knows of one. If there is, the robot still drives."""
         calls = []
         monkeypatch.setattr(rb._checkout, "update", lambda: calls.append(1) or 1 / 0)
@@ -328,7 +243,7 @@ class TestOnARobot:
         rb.update()
         assert calls == [1]
         assert nt.get_double_topic("/Telemetry/x").subscribe(-1.0).get() == 1.0
-        assert self.alerts() == ["Checklists stopped until the robot's code restarts: division by zero"]
+        assert on_a_robot() == ["Checklists stopped until the robot's code restarts: division by zero"]
 
 
 def test_offering_one_that_wasnt_added(rb):
