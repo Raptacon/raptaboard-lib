@@ -1,7 +1,8 @@
 # The API
 
 Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. Java and C++ are a proposal: that code hasn't been compiled.
+CI. **Java is written except for motors** (`run` steps, `page.control` and `ControllerButton`), and isn't published yet. C++ is a proposal: that code
+hasn't been compiled.
 
 ## The idea
 
@@ -174,6 +175,14 @@ Two of these come from Elastic's library: see [Coming from Elastic](#coming-from
 Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()` (now `select_tab(page)`),
 `menu_add(...)` and `menu_remove(...)`. The widgets, keys, checks and steps keep their names.
 
+In Java a menu's options are chained, as everywhere: `rb.menu("Auto", chooser("/Tunables/Auto mode").hint("What autonomous runs").row(2))`.
+
+**Names that differ in Java:** `switch` is a word of the language's own, so that widget is `toggleSwitch`. A choice of keys is
+`choices(SETPOINT, choice("Slow", 1000), choice("Fast", 4000))`. Any other raptaboard setting is `.setting("low_below", 11.0)`.
+
+**Which code the robot has** is in every checklist's report. Python finds the git commit by itself. Java does in the simulator only, as WPILib saves no
+commit with a Java deploy; `new Raptaboard("v1.2")` gives one your build knows.
+
 ## Publishing a value
 
 ```java
@@ -221,6 +230,9 @@ page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=self.driver)
 
 The controller is its number in the Driver Station, or any of WPILib's controller objects, such as a `CommandXboxController`. `Gamepad.Button` names a
 button by its place, so it's the same for every make of controller. A hint takes an axis for a stick or trigger.
+
+In Java a hint's options are chained: `page.hint("Run the intake", Button.FACE_RIGHT, driver).name("driver").how(Hint.How.HOLD)`. It takes a number or a
+controller such as `Gamepad`; the command controllers come with motors.
 
 ## Time
 

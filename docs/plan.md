@@ -20,7 +20,7 @@ install it, copy an example, and have a page or a checklist working the same day
 | Motors | WPILib Commands v2 first, as a separate part of the library | *proposed* |
 | CI | tests on Linux only; no macOS runners, as they're scarce and slow | decided |
 | Elastic | everything in ElasticLib, with the same names, defaults and behavior, working with the Elastic dashboard too | decided |
-| Mistakes in a page or list | on a robot, only that one is left out, with an alert; tests and the simulator stop | decided |
+| Mistakes in a page or list | an ordinary error everywhere, also on a robot. Only what fails while running, such as a sensor, is handled there | decided |
 | Versions | one number for all three languages, released together | *proposed* |
 
 **Why Java before C++:** in FIRST's
@@ -78,11 +78,11 @@ library, updating raptaboard could then stop a team's checklists. Before 0.1:
 ## Tests
 
 1. **Unit tests** in each language.
-2. **Same output:** the showcase robot is the same in every language. Its pages, checklists and menus have to match saved JSON,
-   which is checked against raptaboard's schemas.
+2. **Same output:** each language builds the same sample, with every kind of widget, key and step. Its pages, checklists and menus have to match
+   [`output.json`](https://github.com/Raptacon/raptaboard-lib/blob/main/conformance/output.json). *Python and Java do.*
 3. **Same behavior:** timelines in [`conformance/`](https://github.com/Raptacon/raptaboard-lib/tree/main/conformance), played with simulated time. Each has
    inputs (the robot's mode, a button, a sensor, raptaboard) and what has to be true after each one, on every loop until the next. Every motor safety rule
-   has at least one. These matter most, as they're what keeps three versions of the motor code equally safe. *Python plays them.*
+   has at least one. These matter most, as they're what keeps three versions of the motor code equally safe. *Python plays them all; Java the ones without motors.*
 4. **Against raptaboard:** each showcase robot runs in the simulator without a window (`--nogui --ws-server`, which also takes controller input) while `raptaboard-cli checkout check --address sim`, from a pinned
    raptaboard release, looks for mistakes.
 
@@ -138,16 +138,17 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - Topics go under `/raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
-3. **Java:** pages, menus and steps with sensors; then motors.
+3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); then motors and the example robots; then Maven Central.
 4. **C++:** the same.
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
 | Feature | Python | Java | C++ |
 | --- | --- | --- | --- |
-| Pages and Stream Deck keys | yes | | |
-| Checklists: people and sensors | yes | | |
-| Menus | yes | | |
+| Pages and Stream Deck keys | yes | yes | |
+| Checklists: people and sensors | yes | yes | |
+| Menus | yes | yes | |
 | Motors, from steps and pages | yes | | |
-| Values from functions | yes | | |
-| ElasticLib's notifications and choosing tabs | yes | | |
-| Failing functions don't stop a robot | yes | | |
+| Values from functions | yes | yes | |
+| ElasticLib's notifications and choosing tabs | yes | yes | |
+| Failing functions don't stop a robot | yes | yes | |
+| The code's git commit in reports | yes | in the simulator | |
