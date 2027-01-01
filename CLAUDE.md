@@ -19,5 +19,6 @@ menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisio
   the count in the output, as WPILib's test `main` also passes with none.
 - **Python before pushing:** in `python/`, `pip install --pre -e ".[commands]" --group dev` once, then `ruff check .`, `ruff format --check .` and
   `python -m pytest`.
+- **Coverage:** CI comments on each pull request (`scripts/coverage_summary.py`). In `python/`: `python -m pytest --cov --cov-report=html`. Java: `./gradlew jacocoTestReport`.
 - Few pull requests: put small related changes in one, as separate commits.
 - Mark tests written by Claude with a comment saying so.

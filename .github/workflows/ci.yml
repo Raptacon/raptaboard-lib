@@ -87,6 +87,17 @@ jobs:
         with:
           name: javadoc
           path: wpilib/build/docs/javadoc
+      - name: Collect the coverage
+        if: matrix.target == 'linux'
+        run: |
+          mkdir coverage
+          cp build/reports/jacoco/test/jacocoTestReport.xml coverage/java.xml
+          cp -r build/reports/jacoco/test/html coverage/java-html
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'linux'
+        with:
+          name: coverage-java
+          path: wpilib/coverage
 
   # Debian 13, as RobotPy's 2027 packages need its newer C library.
   python:
@@ -117,7 +128,11 @@ jobs:
           ruff check --output-format=github .
           ruff format --check .
       - name: Test
-        run: python -m pytest
+        run: python -m pytest --cov --cov-report=term --cov-report=json:coverage/python.json --cov-report=html:coverage/python-html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-python
+          path: python/coverage
       # As a team gets it: the built package, in a new environment, without Commands v2.
       - name: Install the built package
         run: |
@@ -138,6 +153,58 @@ jobs:
         with:
           name: python
           path: python/dist
+
+  # How much of the library the tests run: in the job's summary, and in one comment on the pull request that each push
+  # updates. It never fails on a low number. The full reports are this job's "coverage" download.
+  coverage:
+    needs: [build, python]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+      # From main's newest run, rather than building it all again.
+      - name: Get main's numbers
+        if: github.event_name == 'pull_request'
+        run: |
+          run=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" --name coverage --dir main-coverage || echo "::notice::main has no coverage yet, so there's no comparison."
+      - name: Write the report
+        env:
+          COV_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          COV_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          COV_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 -m unittest discover -s scripts
+          python3 scripts/coverage_summary.py coverage main-coverage > coverage.md
+          cat coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage
+      # A fork's pull request may not comment, so it only has the summary.
+      - name: Post or update the comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.body | startswith("<!-- raptaboard-lib-coverage -->")) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@coverage.md > /dev/null
+          else
+            gh pr comment "$PR" --body-file coverage.md
+          fi
 
   docs:
     needs: build
