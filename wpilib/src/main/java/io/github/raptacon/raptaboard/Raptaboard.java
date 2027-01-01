@@ -98,8 +98,8 @@ public final class Raptaboard {
     m_values = new Values(failures);
     m_menus = new Menus(nt);
     m_elastic = new Elastic.Sender(nt);
-    m_open = new OpenPage(nt, m_pages);
-    m_checklists = new ChecklistRunner(nt, code, failures, this::add);
+    m_open = new OpenPage(nt, m_pages, failures);
+    m_checklists = new ChecklistRunner(nt, code, failures, this::add, m_open::giveWay);
     m_deck =
         nt.getStringTopic("/raptaboard/Deck/SelectedTab")
             .publish(PubSubOption.SEND_ALL, PubSubOption.KEEP_DUPLICATES);
@@ -126,6 +126,7 @@ public final class Raptaboard {
             page.m_id, id -> m_nt.getStringTopic("/raptaboard/Pages/" + id).publishEx("json", "{}"))
         .set(text);
     m_pages.put(page.m_id, page);
+    page.m_added = true;
   }
 
   /**
@@ -148,6 +149,7 @@ public final class Raptaboard {
   public void remove(Page page) {
     if (m_pages.remove(page.m_id, page)) {
       m_pageTopics.remove(page.m_id).close();
+      page.m_added = false;
     }
   }
 
@@ -293,11 +295,12 @@ public final class Raptaboard {
     m_elastic.sendNotification(notification);
   }
 
-  /** Sends and reads everything once. Call it every loop, in {@code robotPeriodic}. */
+  /** Sends and reads everything once. Call it every loop, in {@code robotPeriodic}. If it stops, so do the motors. */
   public void update() {
     part("Values", m_values::update);
+    // Before the pages, whose buttons give way to a checklist's step.
     part("Checklists", () -> m_checklists.update(m_clock.getAsDouble()));
-    part("Pages", m_open::update);
+    part("Page buttons", () -> m_open.update(m_clock.getAsDouble()));
   }
 
   private void part(String name, Runnable work) {
@@ -310,9 +313,12 @@ public final class Raptaboard {
       if (m_failures.strict()) {
         throw e;
       }
+      // Not tried again until the code restarts, as motors would start and stop with each try.
       m_stopped.add(name);
       m_failures.tell(
           "part " + name, name + " stopped until the robot's code restarts: " + Failures.words(e));
+      m_checklists.release();
+      m_open.release();
     }
   }
 }

@@ -244,6 +244,52 @@
     "title": "Plug it in",
     "verdict": "operator",
     "ask": "Is it sharp?"
+   },
+   {
+    "id": "spin",
+    "kind": "run",
+    "title": "Spin it",
+    "widgets": [
+     {
+      "title": "Now",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/raptaboard/Checklists/Readings/feeder/spin",
+       "period": 0.06,
+       "data_type": "double",
+       "decimal_places": 2,
+       "font_size": 32.0,
+       "unit": "rpm",
+       "show_unit": true
+      }
+     }
+    ],
+    "acknowledge": true,
+    "limit_s": 5,
+    "control": "hold",
+    "controller": {
+     "port": 0,
+     "button": "right_bumper",
+     "label": "Right bumper"
+    }
+   },
+   {
+    "id": "look",
+    "kind": "run",
+    "title": "Watch it",
+    "verdict": "operator",
+    "ask": "Is it straight?",
+    "limit_s": 20,
+    "control": "toggle",
+    "controller": {
+     "port": 0,
+     "button": "right_bumper",
+     "label": "Right bumper"
+    }
    }
   ],
   "code": "main @ 4a40603"
@@ -273,6 +319,60 @@
   "topic": "/Tunables/Slow",
   "row": 3,
   "order": 1
+ },
+ "/raptaboard/Pages/controls": {
+  "id": "controls",
+  "title": "Controls and a hint",
+  "tab": {
+   "name": "Controls and a hint",
+   "grid_layout": {
+    "layouts": [],
+    "containers": [
+     {
+      "title": "Hands clear",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Label",
+      "properties": {}
+     }
+    ]
+   }
+  },
+  "controls": [
+   {
+    "title": "In",
+    "control": "hold",
+    "controller": {
+     "port": 0,
+     "button": "face_down",
+     "label": "A"
+    },
+    "limit_s": 2.5
+   },
+   {
+    "title": "Out",
+    "control": "toggle",
+    "controller": {
+     "port": 1,
+     "button": "dpad_left",
+     "label": "Left",
+     "name": "driver"
+    },
+    "limit_s": 60.0
+   },
+   {
+    "title": "Lights",
+    "hint": true,
+    "control": "press",
+    "controller": {
+     "button": "face_up",
+     "label": "Y",
+     "port": 0
+    }
+   }
+  ]
  },
  "/raptaboard/Pages/keys": {
   "id": "keys",

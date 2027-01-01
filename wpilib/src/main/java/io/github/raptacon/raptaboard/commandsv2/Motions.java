@@ -1,39 +1,34 @@
 package io.github.raptacon.raptaboard.commandsv2;
 
-import io.github.raptacon.raptaboard.MotorAction;
+import io.github.raptacon.raptaboard.Motion;
+import java.util.List;
 import org.wpilib.command2.Command;
+import org.wpilib.command2.Subsystem;
 
 /** Commands v2 for raptaboard. The only package here that needs it. */
 public final class Motions {
   private Motions() {}
 
   /**
-   * Hands a command to raptaboard, to run its motors.
+   * Hands a command to raptaboard, to run its motors from a checklist's step or a page's button. <b>Ending the command
+   * must stop the motors.</b>
    *
-   * @param command the command, made for this use only
+   * <p>While the step or page is up it owns the command's subsystems: their default commands and normal buttons do
+   * nothing. The robot's command scheduler has to be running.
+   *
+   * @param command the command, made for this use only, with its subsystem as a requirement, as usual
+   * @param alsoOwn more subsystems to keep the robot's own commands off, such as the drivetrain, so the sticks don't
+   *     drive
    * @return what a step or a page's button runs
+   * @throws IllegalArgumentException if the command has no subsystem
    */
-  public static MotorAction motion(Command command) {
-    return new MotorAction() {
-      @Override
-      public void start() {
-        command.initialize();
-      }
-
-      @Override
-      public void loop() {
-        command.execute();
-      }
-
-      @Override
-      public boolean isFinished() {
-        return command.isFinished();
-      }
-
-      @Override
-      public void end(boolean interrupted) {
-        command.end(interrupted);
-      }
-    };
+  public static Motion motion(Command command, Subsystem... alsoOwn) {
+    if (command.getRequirements().isEmpty()) {
+      throw new IllegalArgumentException(
+          "The command \""
+              + command.getName()
+              + "\" has no subsystem, so nothing would keep other commands off it.");
+    }
+    return new CommandMotion(command, List.of(alsoOwn));
   }
 }

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 
+import commands2
 import ntcore
 from wpilib import Gamepad
 
@@ -23,6 +24,7 @@ from raptaboardlib import (
     choices,
     chooser,
     command,
+    controller_button,
     field,
     gauge,
     graph,
@@ -89,7 +91,19 @@ def keys_page():
     return page
 
 
-def lists(page):
+def controls_page(roller):
+    page = Page("controls", "Controls and a hint")
+    page.row(label("Hands clear"))
+    page.hint("Lights", Gamepad.Button.FACE_UP, controller=0)
+    a, b = Gamepad.Button.FACE_DOWN, Gamepad.Button.DPAD_LEFT
+    page.control("In", roller.run(lambda: None), button=controller_button(0, a), limit_s=2.5)
+    other = controller_button(1, b, label="Left", name="driver")
+    page.control("Out", roller.run(lambda: None), button=other, limit_s=60, toggle=True)
+    page.idle(roller.run(lambda: None))
+    return page
+
+
+def lists(page, roller):
     feeder = Checklist("feeder", "Feeder", when="repair", text="On blocks.", skip_reasons=["Feeder is off"])
     feeder.watch("beam", "Block the beam", beam_break(lambda: False), ask="Does it show broken?", limit_s=30)
     feeder.watch("switch", "Press the switch", pressed(lambda: False), "The lower one.", acknowledge=False)
@@ -98,6 +112,13 @@ def lists(page):
         "volts", "Battery", within(lambda: 0.0, 12.5, tolerance=0.5), widgets=[graph("/a/volts")], limit_s=60.5
     )
     feeder.watch("camera", "Plug it in", seen(lambda: False), ask="Is it sharp?", verdict="operator", widgets=[])
+
+    spin = controller_button(0, Gamepad.Button.RIGHT_BUMPER)
+    check = within(lambda: 0.0, 2000, tolerance=50, unit="rpm")
+    feeder.run("spin", "Spin it", roller.run(lambda: None), button=spin, limit_s=5, check=check)
+    feeder.run(
+        "look", "Watch it", roller.run(lambda: None), button=spin, limit_s=20, toggle=True, ask="Is it straight?"
+    )
 
     after = Checklist("after-match", "After a match", when="match", version="3", page=page)
     after.confirm("look", "Nothing loose", "Walk round it.", live=["/a/b"], skip_reasons=["Too dark"])
@@ -112,10 +133,12 @@ def lists(page):
 def test_the_sample_is_the_same_in_every_language(nt):
     everything = ntcore.MultiSubscriber(nt, ["/raptaboard/"])
     rb = Raptaboard(instance=nt, code="main @ 4a40603")
+    roller = commands2.Subsystem()
     page = widgets_page()
     rb.add(page)
     rb.add(keys_page())
-    rb.add(lists(page))
+    rb.add(controls_page(roller))
+    rb.add(lists(page, roller))
     rb.menu("Auto mode", chooser("/Tunables/Auto/"), hint="What autonomous runs")
     rb.menu("Slow", checkbox("/Tunables/Slow"))
     rb.menu("Code", info("/Telemetry/Code/version"), row=1, warn=True)
@@ -125,6 +148,7 @@ def test_the_sample_is_the_same_in_every_language(nt):
         if name.startswith(("/raptaboard/Pages/", "/raptaboard/Checklists/Lists/", "/raptaboard/Menus/"))
     }
     everything.close()
+    commands2.CommandScheduler.reset_instance()
     if os.environ.get("UPDATE_OUTPUT"):
         FILE.write_text(json.dumps(sent, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     assert sent == json.loads(FILE.read_text(encoding="utf-8"))

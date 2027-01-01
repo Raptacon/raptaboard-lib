@@ -82,8 +82,8 @@ library, updating raptaboard could then stop a team's checklists. Before 0.1:
    [`output.json`](https://github.com/Raptacon/raptaboard-lib/blob/main/conformance/output.json). *Python and Java do.*
 3. **Same behavior:** timelines in [`conformance/`](https://github.com/Raptacon/raptaboard-lib/tree/main/conformance), played with simulated time. Each has
    inputs (the robot's mode, a button, a sensor, raptaboard) and what has to be true after each one, on every loop until the next. Every motor safety rule
-   has at least one. These matter most, as they're what keeps three versions of the motor code equally safe. *Python plays them all; Java the ones without motors.*
-4. **Against raptaboard:** each showcase robot runs in the simulator without a window (`--nogui --ws-server`, which also takes controller input) while `raptaboard-cli checkout check --address sim`, from a pinned
+   has at least one. These matter most, as they're what keeps three versions of the motor code equally safe. *Python and Java play them all.*
+4. **Against raptaboard:** each showcase robot runs in the simulator without a window (`--nogui --ws-server`, which also takes controller input) while `raptaboard-cli check --address sim`, from a pinned
    raptaboard release, looks for mistakes.
 
 5. **Same as ElasticLib:** what `selectTab` and `sendNotification` publish is compared with ElasticLib's own Java and C++ files, from a pinned
@@ -136,9 +136,9 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    Then robot-2027 uses the package and deletes its copy.
    From the review of the move (#3):
    - Topics go under `/raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
-   - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python.*
+   - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python and Java.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
-3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); then motors and the example robots; then Maven Central.
+3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); then the example robots; then Maven Central.
 4. **C++:** the same.
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
@@ -147,7 +147,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 | Pages and Stream Deck keys | yes | yes | |
 | Checklists: people and sensors | yes | yes | |
 | Menus | yes | yes | |
-| Motors, from steps and pages | yes | | |
+| Motors, from steps and pages | yes | yes | |
 | Values from functions | yes | yes | |
 | ElasticLib's notifications and choosing tabs | yes | yes | |
 | Failing functions don't stop a robot | yes | yes | |

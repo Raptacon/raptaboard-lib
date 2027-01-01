@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -180,9 +181,9 @@ class RaptaboardTest extends Tables {
     rb.update();
     m_speed = 2;
     rb.update();
-    assertEquals(1, calls.size());
-    assertEquals(
-        List.of("Checklists stopped until the robot's code restarts: IllegalStateException: no clock"), alerts());
+    assertEquals(2, calls.size(), "once for each part that needs it");
+    var stopped = " stopped until the robot's code restarts: IllegalStateException: no clock";
+    assertEquals(Set.of("Checklists" + stopped, "Page buttons" + stopped), Set.copyOf(alerts()));
     try (var speed = m_nt.getDoubleTopic("/Telemetry/speed").subscribe(-1)) {
       assertEquals(2, speed.get());
     }

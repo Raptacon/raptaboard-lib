@@ -1,5 +1,7 @@
 package io.github.raptacon.raptaboard;
 
+import static org.wpilib.units.Units.Seconds;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -7,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.wpilib.units.measure.Time;
 
 /**
  * What to check on the robot, one step at a time. Add steps in order, and then {@link Raptaboard#add(Checklist)} it. A
@@ -17,6 +20,8 @@ import java.util.Set;
  * list.confirm("look", "Nothing loose or bent").text("Walk round the robot.");
  * list.enter("battery", "Battery's resting voltage").unit("V").range(0, 15);
  * list.watch("beam", "Block the beam", beamBreak(feeder::isBlocked)).ask("Does it show broken?");
+ * list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 5)
+ *     .check(within(shooter::getSpeed, 2000, 50));
  * rb.add(list);
  * }</pre>
  */
@@ -174,6 +179,35 @@ public final class Checklist {
   }
 
   /**
+   * Adds a step that runs motors while a person holds a controller button. With neither a question nor a check, adding
+   * the list is an error.
+   *
+   * @param id its short name, used once in this list: small letters, digits and {@code -}
+   * @param title what to do, in a few words
+   * @param motion what to run, such as {@code motion(shooter.spinAt(2000))}, made for this step only
+   * @param button the button to hold
+   * @param limit the most seconds it may run at a time; 600 at most
+   * @return the step, to set its options; it still needs {@link Step.Run#check} or {@link Step.Run#ask}
+   */
+  public Step.Run run(String id, String title, Motion motion, ControllerButton button, double limit) {
+    return add(Step.run(id, title, motion, button, limit));
+  }
+
+  /**
+   * Adds a step that runs motors while a person holds a controller button.
+   *
+   * @param id its short name, used once in this list: small letters, digits and {@code -}
+   * @param title what to do, in a few words
+   * @param motion what to run, such as {@code motion(shooter.spinAt(2000))}, made for this step only
+   * @param button the button to hold
+   * @param limit the longest it may run at a time; 600 seconds at most
+   * @return the step, to set its options; it still needs {@link Step.Run#check} or {@link Step.Run#ask}
+   */
+  public Step.Run run(String id, String title, Motion motion, ControllerButton button, Time limit) {
+    return run(id, title, motion, button, limit.in(Seconds));
+  }
+
+  /**
    * Adds another whole list as a step. The run stops here before the list's first step and shows what the list is for:
    * the operator starts it, or skips all of it.
    *
@@ -260,7 +294,7 @@ public final class Checklist {
     }
   }
 
-  /** The list as the dashboard gets it (raptaboard's schemas/checkout/list.schema.json). */
+  /** The list as the dashboard gets it (raptaboard's schemas/robot/list.schema.json). */
   Map<String, Object> toMap() {
     var shown = new LinkedHashMap<String, Object>();
     shown.put("id", m_id);

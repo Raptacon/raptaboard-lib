@@ -51,6 +51,7 @@ dependencies {
     // Only to compile the commandsv2 package. A robot project without Commands v2 never loads it.
     compileOnly "org.wpilib.commandsv2:commandsv2-java:$wpilibVersion"
 
+    testImplementation "org.wpilib.commandsv2:commandsv2-java:$wpilibVersion"
     testImplementation wpilib.junit.api
     testRuntimeOnly wpilib.junit.launcher
     testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:$quickbufVersion"
@@ -70,6 +71,7 @@ test {
     // The tests that every language shares.
     systemProperty 'raptaboard.conformance', file('../conformance').path
     inputs.dir '../conformance'
+    inputs.file '../docs/api.md'
     testLogging {
         events "failed"
         exceptionFormat = "full"

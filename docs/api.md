@@ -1,7 +1,7 @@
 # The API
 
 Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written except for motors** (`run` steps, `page.control` and `ControllerButton`), and isn't published yet. C++ is a proposal: that code
+CI. **Java is written too**, and CI compiles its example, but it isn't published yet. C++ is a proposal: that code
 hasn't been compiled.
 
 ## The idea
@@ -231,8 +231,14 @@ page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=self.driver)
 The controller is its number in the Driver Station, or any of WPILib's controller objects, such as a `CommandXboxController`. `Gamepad.Button` names a
 button by its place, so it's the same for every make of controller. A hint takes an axis for a stick or trigger.
 
-In Java a hint's options are chained: `page.hint("Run the intake", Button.FACE_RIGHT, driver).name("driver").how(Hint.How.HOLD)`. It takes a number or a
-controller such as `Gamepad`; the command controllers come with motors.
+In Java the options are chained:
+
+```java
+var a = ControllerButton.of(driver, Button.FACE_DOWN).name("driver");
+page.hint("Run the intake", Button.FACE_RIGHT, driver).name("driver").how(Hint.How.HOLD);
+```
+
+There the controller is its number, or one such as a `Gamepad`. A command controller has one of those inside: give `driver.getHID().getHID()`.
 
 ## Time
 
@@ -300,6 +306,12 @@ use this library whichever dashboard is open.
 
 The last one needs a command framework, so motors come from a separate part: `commandsv2` in Java, `CommandsV2.hpp` in
 C++. `motion(command)` hands a command to the library. Python takes the command itself. A project without Commands v2 can use everything else.
+
+| | Python | Java |
+| --- | --- | --- |
+| One press starts it, the next stops it | `toggle=True` | `.toggle()` on the step or control |
+| Something that runs while the button isn't held, such as an arm's hold | `idle=command`, `page.idle(command)` | `.idle(motion(command))`, `page.idle(motion(command))` |
+| Own more subsystems, so that the sticks don't drive | `also_own=[drivetrain]` | `motion(command, drivetrain)` |
 
 If `update()` stops being called, the motors stop.
 

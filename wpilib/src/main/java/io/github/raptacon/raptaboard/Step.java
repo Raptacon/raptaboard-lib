@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.wpilib.units.measure.Time;
 
 /**
@@ -87,6 +88,34 @@ public abstract sealed class Step<S extends Step<S>> {
    */
   public static Watch watch(String id, String title, Check check) {
     return new Watch(id, title, check);
+  }
+
+  /**
+   * A step that runs motors while a person holds a controller button.
+   *
+   * @param id its short name, used once in its list: small letters, digits and {@code -}
+   * @param title what to do, in a few words
+   * @param motion what to run, such as {@code motion(shooter.spinAt(2000))}, made for this step only
+   * @param button the button to hold
+   * @param limit the most seconds it may run at a time; 600 at most
+   * @return the step, which still needs {@link Run#check} or {@link Run#ask}
+   */
+  public static Run run(String id, String title, Motion motion, ControllerButton button, double limit) {
+    return new Run(id, title, motion, button, limit);
+  }
+
+  /**
+   * A step that runs motors while a person holds a controller button.
+   *
+   * @param id its short name, used once in its list: small letters, digits and {@code -}
+   * @param title what to do, in a few words
+   * @param motion what to run, such as {@code motion(shooter.spinAt(2000))}, made for this step only
+   * @param button the button to hold
+   * @param limit the longest it may run at a time; 600 seconds at most
+   * @return the step, which still needs {@link Run#check} or {@link Run#ask}
+   */
+  public static Run run(String id, String title, Motion motion, ControllerButton button, Time limit) {
+    return run(id, title, motion, button, limit.in(Seconds));
   }
 
   @SuppressWarnings("unchecked")
@@ -375,20 +404,16 @@ public abstract sealed class Step<S extends Step<S>> {
     }
   }
 
-  /** A step the robot watches for, such as a beam being blocked. */
-  public static final class Watch extends Step<Watch> {
-    final Check m_check;
+  /** A step that the robot decides, or the robot and the operator together. */
+  abstract static sealed class Decided<S extends Decided<S>> extends Step<S> {
+    Check m_check;
     String m_ask = "";
-    private Verdict m_verdict;
+    Verdict m_verdict;
     private Boolean m_acknowledge;
-    private Double m_limit;
+    Double m_limit;
 
-    private Watch(String id, String title, Check check) {
+    private Decided(String id, String title) {
       super(id, title);
-      if (check == null) {
-        throw new ChecklistException("Step \"" + id + "\" needs a check, such as moved(...).");
-      }
-      m_check = check;
     }
 
     /**
@@ -397,9 +422,9 @@ public abstract sealed class Step<S extends Step<S>> {
      * @param question the question
      * @return this
      */
-    public Watch ask(String question) {
+    public S ask(String question) {
       m_ask = question;
-      return this;
+      return self();
     }
 
     /**
@@ -408,9 +433,9 @@ public abstract sealed class Step<S extends Step<S>> {
      * @param verdict who decides
      * @return this
      */
-    public Watch verdict(Verdict verdict) {
+    public S verdict(Verdict verdict) {
       m_verdict = verdict;
-      return this;
+      return self();
     }
 
     /**
@@ -421,9 +446,70 @@ public abstract sealed class Step<S extends Step<S>> {
      * @param acknowledge whether to wait
      * @return this
      */
-    public Watch acknowledge(boolean acknowledge) {
+    public S acknowledge(boolean acknowledge) {
       m_acknowledge = acknowledge;
-      return this;
+      return self();
+    }
+
+    @Override
+    double limitSeconds() {
+      return m_limit == null ? 0 : m_limit;
+    }
+
+    Verdict verdict() {
+      return m_verdict != null
+          ? m_verdict
+          : m_ask.isBlank()
+              ? Verdict.ROBOT
+              : m_check == null ? Verdict.OPERATOR : Verdict.BOTH;
+    }
+
+    /** What its check reads, or null. */
+    final Reading reading() {
+      return m_check == null ? null : m_check.reading();
+    }
+
+    @Override
+    List<Widget> usualWidgets(Checklist list) {
+      var reading = reading();
+      return reading == null
+          ? List.of()
+          : List.of(reading.widget(ChecklistRunner.READINGS + "/" + list.m_id + "/" + m_id));
+    }
+
+    @Override
+    void addSettings(Map<String, Object> shown, String where) {
+      var verdict = verdict();
+      if ((verdict == Verdict.ROBOT) != m_ask.isBlank()) {
+        throw new ChecklistException(
+            where + ": verdict " + verdict + (m_ask.isBlank() ? " needs a question." : " has no question."));
+      }
+      if (m_limit != null && !(m_limit > 0 && m_limit <= MOST_LIMIT)) {
+        throw new ChecklistException(
+            where + ": the limit is more than 0 and at most " + Texts.number(MOST_LIMIT) + " s, not " + m_limit + ".");
+      }
+      if (verdict != Verdict.ROBOT) {
+        shown.put("verdict", verdict.name().toLowerCase(Locale.ROOT));
+        shown.put("ask", m_ask);
+      }
+      // Going on at once would take away the light or the number before they've seen it.
+      if (m_acknowledge != null ? m_acknowledge : reading() != null) {
+        shown.put("acknowledge", true);
+      }
+      if (m_limit != null) {
+        shown.put("limit_s", m_limit);
+      }
+    }
+  }
+
+  /** A step the robot watches for, such as a beam being blocked. */
+  public static final class Watch extends Decided<Watch> {
+    private Watch(String id, String title, Check check) {
+      super(id, title);
+      if (check == null) {
+        throw new ChecklistException("Step \"" + id + "\" needs a check, such as moved(...).");
+      }
+      m_check = check;
     }
 
     /**
@@ -451,46 +537,111 @@ public abstract sealed class Step<S extends Step<S>> {
     String kind() {
       return "watch";
     }
+  }
 
-    @Override
-    double limitSeconds() {
-      return m_limit == null ? 0 : m_limit;
+  /**
+   * A step that runs motors while a person holds a controller button.
+   *
+   * <p>The motors run only while the robot is enabled in Utility mode with no FMS, and stop when the button is let go,
+   * the check has decided, or the time is up. With a question they run on after the check has passed, for as long as the
+   * button is held, so there's time to look. Letting go brings the answers.
+   */
+  public static final class Run extends Decided<Run> {
+    final Motion m_motion;
+    final ControllerButton m_button;
+    private Motion m_idle;
+    private boolean m_toggle;
+
+    /** Has its subsystems while it's up. Null until its list is added. */
+    private MotorOwner m_owner;
+
+    private Run(String id, String title, Motion motion, ControllerButton button, double limit) {
+      super(id, title);
+      m_motion = Objects.requireNonNull(motion, "motion");
+      m_button = Objects.requireNonNull(button, "button");
+      m_limit = limit;
     }
 
-    Verdict verdict() {
-      return m_verdict != null ? m_verdict : m_ask.isBlank() ? Verdict.ROBOT : Verdict.BOTH;
+    /**
+     * Sets how the robot decides, looking only while the motors run. Left out, the operator decides once they've let
+     * go, so it needs {@link #ask}.
+     *
+     * @param check how, such as {@link Checks#within}
+     * @return this
+     */
+    public Run check(Check check) {
+      m_check = check;
+      return this;
+    }
+
+    /**
+     * One press turns the motors on and the next off, for when a person can't hold the button and do the step too.
+     * Disabling the robot turns them off as well.
+     *
+     * @return this
+     */
+    public Run toggle() {
+      m_toggle = true;
+      return this;
+    }
+
+    /**
+     * Runs something while the button isn't held. An arm needs one that holds it up, as its default command is off.
+     *
+     * @param motion what to run, made for this step only
+     * @return this
+     * @throws ChecklistException if its list is added already
+     */
+    public Run idle(Motion motion) {
+      if (m_owner != null) {
+        throw new ChecklistException("Step \"" + m_id + "\": set its idle before adding its checklist.");
+      }
+      m_idle = motion;
+      return this;
+    }
+
+    boolean isToggle() {
+      return m_toggle;
+    }
+
+    MotorOwner owner() {
+      return m_owner;
+    }
+
+    /** Gets its motions ready to run. Does nothing the second time. */
+    void own(Checklist list) {
+      if (m_owner != null) {
+        return;
+      }
+      var owner = m_motion.newOwner("Checklist: " + m_title);
+      try {
+        owner.add(m_motion);
+        if (m_idle != null) {
+          owner.add(m_idle);
+          owner.setIdle(m_idle);
+        }
+      } catch (IllegalArgumentException e) {
+        throw new ChecklistException(
+            where(list)
+                + ": its command (or idle) can't be used here. Make a new one for the step. "
+                + e.getMessage());
+      }
+      m_owner = owner;
     }
 
     @Override
-    List<Widget> usualWidgets(Checklist list) {
-      var reading = m_check.reading();
-      return reading == null
-          ? List.of()
-          : List.of(reading.widget(ChecklistRunner.READINGS + "/" + list.m_id + "/" + m_id));
+    String kind() {
+      return "run";
     }
 
     @Override
     void addSettings(Map<String, Object> shown, String where) {
-      var verdict = verdict();
-      if ((verdict == Verdict.ROBOT) != m_ask.isBlank()) {
-        throw new ChecklistException(
-            where + ": verdict " + verdict + (m_ask.isBlank() ? " needs a question." : " has no question."));
+      if (m_check == null && (m_ask.isBlank() || verdict() != Verdict.OPERATOR)) {
+        throw new ChecklistException(where + " needs a check, or an ask for the operator to decide.");
       }
-      if (m_limit != null && !(m_limit > 0 && m_limit <= MOST_LIMIT)) {
-        throw new ChecklistException(
-            where + ": the limit is more than 0 and at most " + Texts.number(MOST_LIMIT) + " s, not " + m_limit + ".");
-      }
-      if (verdict != Verdict.ROBOT) {
-        shown.put("verdict", verdict.name().toLowerCase(Locale.ROOT));
-        shown.put("ask", m_ask);
-      }
-      // Going on at once would take away the light or the number before they've seen it.
-      if (m_acknowledge != null ? m_acknowledge : m_check.reading() != null) {
-        shown.put("acknowledge", true);
-      }
-      if (m_limit != null) {
-        shown.put("limit_s", m_limit);
-      }
+      super.addSettings(shown, where);
+      shown.put("control", m_toggle ? "toggle" : "hold");
+      shown.put("controller", m_button.toMap());
     }
   }
 
