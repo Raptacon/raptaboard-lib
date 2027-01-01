@@ -17,5 +17,7 @@ menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisio
 - **CI runs on Linux.** No macOS runners. Windows only to build C++ for a release.
 - **Before pushing:** `cd wpilib && ./gradlew build publish` (JDK 25), and `mdbook build` after a change in `docs/`. C++ tests: look for
   the count in the output, as WPILib's test `main` also passes with none.
+- **Python before pushing:** in `python/`, `pip install --pre -e ".[commands]" --group dev` once, then `ruff check .`, `ruff format --check .` and
+  `python -m pytest`.
 - Few pull requests: put small related changes in one, as separate commits.
 - Mark tests written by Claude with a comment saying so.

@@ -137,17 +137,21 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - raptaboard: accept a range of formats. *Done.*
    - A tiny Java and C++ build, published and installed in a new project, to prove the Maven setup. *Works from a local folder
      (2026-12-31): new Java and C++ robots, with and without Commands v2, build and run in the simulator. Maven Central is still to try.*
-2. **Python 0.1:** the code from robot-2027 (after its #57 merges), the new API, the shared tests, the examples, PyPI.
+2. **Python 0.1:** the code from robot-2027 (moved, 2026-12-31), the new API, the shared tests, the examples, PyPI.
    Then robot-2027 uses the package and deletes its copy.
+   From the review of the move (#3):
+   - Topics go under `/Raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1.
+   - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too.
+   - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors; then motors.
 4. **C++:** the same.
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
 | Feature | Python | Java | C++ |
 | --- | --- | --- | --- |
-| Pages and Stream Deck keys | in robot-2027 | | |
-| Checklists: people and sensors | in robot-2027 | | |
-| Menus | in robot-2027 | | |
-| Motors, from steps and pages | in robot-2027 | | |
+| Pages and Stream Deck keys | with robot-2027's API | | |
+| Checklists: people and sensors | with robot-2027's API | | |
+| Menus | with robot-2027's API | | |
+| Motors, from steps and pages | with robot-2027's API | | |
 | Values from functions | | | |
 | ElasticLib's notifications and choosing tabs | | | |
