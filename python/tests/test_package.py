@@ -20,6 +20,12 @@ def test_the_version_is_the_same_as_javas_and_cpps():
     assert importlib.metadata.version("raptaboardlib") == re.search(r"^libVersion=(.+)$", gradle, re.M)[1]
 
 
+def test_the_readmes_install_this_version():
+    for folder in (Path(__file__).parents[1], Path(__file__).parents[2]):
+        versions = re.findall(r"raptaboardlib(?:\[\w+\])?==([\w.]+)", (folder / "README.md").read_text(encoding="utf-8"))
+        assert versions == [importlib.metadata.version("raptaboardlib")], folder
+
+
 def test_it_needs_no_command_framework():
     """Only steps and buttons that run motors do."""
     code = "import sys; sys.modules['commands2'] = None; import raptaboardlib, raptaboardlib.checkout"
