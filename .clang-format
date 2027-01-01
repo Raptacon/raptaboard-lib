@@ -1,0 +1,3 @@
+# As WPILib formats its C++.
+BasedOnStyle: Google
+IncludeBlocks: Preserve

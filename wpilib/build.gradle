@@ -64,6 +64,26 @@ processResources {
     }
 }
 
+// The same list for C++, which has no files in its library: as the text of a source file.
+task generateCatalog {
+    def list = file('../python/raptaboardlib/catalog.json')
+    def folder = file("$buildDir/generated/native/cpp")
+    inputs.file list
+    outputs.dir folder
+    doLast {
+        def text = groovy.json.JsonOutput.toJson(new groovy.json.JsonSlurper().parse(list))
+        // The longest text that Microsoft's compiler takes.
+        assert text.length() < 16000 && !text.contains(')json"')
+        new File(folder, 'CatalogText.cpp').text = """\
+// Made by build.gradle from python/raptaboardlib/catalog.json.
+namespace raptaboard::detail::catalog {
+extern const char* const TEXT;
+const char* const TEXT = R"json(${text})json";
+}  // namespace raptaboard::detail::catalog
+"""
+    }
+}
+
 // Set up java tests
 test {
     useJUnitPlatform()
@@ -107,12 +127,57 @@ javadoc {
     }
 }
 
-// Set up exports properly
 nativeUtils {
+  // For the tests. The library itself doesn't need Commands v2.
+  nativeDependencyContainer {
+    commandsv2_shared(org.wpilib.nativeutils.dependencies.WPISharedMavenDependency) {
+      groupId = 'org.wpilib.commandsv2'
+      artifactId = 'commandsv2-cpp'
+      headerClassifier = 'headers'
+      sourceClassifier = 'sources'
+      ext = 'zip'
+      version = wpilibVersion
+      targetPlatforms.addAll(nativeUtils.wpi.platforms.allPlatforms)
+    }
+  }
+  // Set up exports properly
   exportsConfigs {
     // Main library is just default empty. This will export everything
     raptaboardlib {
     }
+  }
+}
+
+// The robot in docs/api.md, compiled with the tests so that the page can't promise what doesn't work.
+def generateDocsExample = tasks.register('generateDocsExample') {
+  def page = file('../docs/api.md')
+  def generated = file("$buildDir/generated/test/cpp/DocsExample.cpp")
+  inputs.file page
+  outputs.file generated
+  doLast {
+    def example = page.getText('UTF-8') =~ /(?s)```cpp\n(#include <raptaboard\/Raptaboard.hpp>.*?Robot::Robot.*?)```/
+    if (!example.find()) {
+      throw new GradleException('The C++ example has gone from docs/api.md')
+    }
+    // What the page leaves out: the robot's own class and subsystems.
+    generated.text = """#include <wpi/framework/TimedRobot.hpp>
+#include <raptaboard/Raptaboard.hpp>
+namespace {
+struct Shooter { double GetSpeed() { return 0; } };
+struct Feeder { bool IsBlocked() { return false; } };
+class Robot : public wpi::TimedRobot {
+ public:
+  Robot();
+  void RobotPeriodic() override;
+ private:
+  Shooter shooter;
+  Feeder feeder;
+  raptaboard::Raptaboard rb;
+};
+}  // namespace
+${example.group(1)}
+[[maybe_unused]] static auto compiled = [] { return new Robot; };
+"""
   }
 }
 
@@ -122,13 +187,16 @@ model {
       sources {
         cpp {
           source {
-            srcDirs 'src/main/native/cpp'
+            srcDirs 'src/main/native/cpp', "$buildDir/generated/native/cpp"
             include '**/*.cpp'
           }
           exportedHeaders {
             srcDirs 'src/main/native/include'
           }
         }
+      }
+      binaries.all {
+        tasks.withType(CppCompile) { dependsOn generateCatalog }
       }
       nativeUtils.useRequiredLibrary(it, 'wpilib_shared')
     }
@@ -138,8 +206,23 @@ model {
     raptaboardlibTest {
         sources.cpp {
             source {
-                srcDir 'src/test/native/cpp'
+                srcDirs 'src/test/native/cpp', "$buildDir/generated/test/cpp"
                 include '**/*.cpp'
+            }
+            // The library's own headers too, for what isn't public.
+            exportedHeaders {
+                srcDirs 'src/main/native/cpp'
+            }
+        }
+        binaries.all {
+            tasks.withType(CppCompile) { dependsOn generateCatalog, generateDocsExample }
+            // The tests that every language shares.
+            cppCompiler.define 'RAPTABOARD_CONFORMANCE', "\"${file('../conformance').path.replace('\\', '/')}\""
+            // Stops the tests at memory used after it's gone, which otherwise often works by luck.
+            // Only in the tests: they compile a copy of the library of their own.
+            if (buildType.name == 'debug' && targetPlatform.name in ['linuxx86-64', 'osxuniversal']) {
+                cppCompiler.args '-fsanitize=address', '-fno-omit-frame-pointer'
+                linker.args '-fsanitize=address'
             }
         }
 
@@ -154,10 +237,15 @@ model {
           }
         }
 
-        nativeUtils.useRequiredLibrary(it, "wpilib_shared", "catch2_static")
+        nativeUtils.useRequiredLibrary(it, "commandsv2_shared", "wpilib_shared", "catch2_static")
     }
 
   }
+}
+
+// Not its report of what's still in memory at the end, which is WPILib's.
+tasks.withType(RunTestExecutable).configureEach {
+  environment 'ASAN_OPTIONS', 'detect_leaks=0'
 }
 
 apply from: 'publish.gradle'

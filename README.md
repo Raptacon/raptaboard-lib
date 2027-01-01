@@ -8,7 +8,7 @@ From Python, Java or C++, a robot can send raptaboard:
 - **Menus and messages:** the auto to run, which code is on the robot, and notifications.
 
 **Status: early preview.** Python works and is on [PyPI](https://pypi.org/project/raptaboardlib/), but some names will change before 0.1.0.
-Java is on Maven Central from 0.1.0a3. C++ has only its build, so there's nothing to install for it yet.
+Java is on Maven Central from 0.1.0a3. C++ is being written, so there's nothing to install for it yet.
 
 Documentation: <https://raptacon.github.io/raptaboard-lib/>
 
