@@ -286,8 +286,8 @@ class Page:
             limit_s: The most seconds it may run at a time (600 at most).
             toggle: One press turns the motors on and the next off, for when a person can't hold
                 the button. Disabling the robot or leaving the page turns it off as well.
-            also_own: More subsystems to keep the robot's own commands off, such as the
-                drivetrain, so the sticks don't drive.
+            also_own: Any other subsystems that must stay still meanwhile. The rest go on as your
+                robot code has it, with their default commands.
 
         Raises:
             PageError: If something here can't work, or the page is added already.
