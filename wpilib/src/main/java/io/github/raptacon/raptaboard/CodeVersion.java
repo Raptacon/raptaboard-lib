@@ -12,15 +12,26 @@ import java.util.concurrent.TimeUnit;
 import org.wpilib.framework.RobotBase;
 
 /**
- * Which code the simulator runs: the git branch and commit, and whether it has changes that aren't committed. A Java
- * robot can't know, as nothing saves it with the deployed code.
+ * Which code this is: the git branch and commit, and whether it has changes that aren't committed. The simulator asks
+ * git. A robot has no git, so there it's what the build saved in the program, if the project's build.gradle does that.
  */
 final class CodeVersion {
+  /** Written by a few lines of build.gradle, which the example robots have. */
+  private static final String SAVED = "/raptaboard-code.txt";
+
   private CodeVersion() {}
 
   /** The version, such as {@code main @ 4a40603 (uncommitted code 3f2a1b)}. Empty if it isn't known. */
   static String find() {
-    return RobotBase.isReal() ? "" : fromGit(new File("").getAbsoluteFile());
+    return RobotBase.isReal() ? saved(SAVED) : fromGit(new File("").getAbsoluteFile());
+  }
+
+  static String saved(String name) {
+    try (var file = CodeVersion.class.getResourceAsStream(name)) {
+      return file == null ? "" : text(file.readAllBytes());
+    } catch (IOException e) {
+      return "";
+    }
   }
 
   static String fromGit(File folder) {

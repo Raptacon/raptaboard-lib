@@ -8,6 +8,9 @@ The robot has to run in WPILib's simulator with its WebSocket server and no wind
   cd examples/python/showcase
   python ../../../scripts/play_showcase.py -- python -m robotpy sim --nogui --ws-server
 
+  cd examples/java/showcase
+  python ../../../scripts/play_showcase.py -- ./gradlew run -Pheadless
+
 The Driver Station, the controller and the sensor go through the WebSocket, and raptaboard's part through NetworkTables. So
 it works for a robot in any language. With --check, raptaboard's own tool looks the robot over as well.
 

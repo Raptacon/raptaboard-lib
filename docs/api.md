@@ -180,8 +180,10 @@ In Java a menu's options are chained, as everywhere: `rb.menu("Auto", chooser("/
 **Names that differ in Java:** `switch` is a word of the language's own, so that widget is `toggleSwitch`. A choice of keys is
 `choices(SETPOINT, choice("Slow", 1000), choice("Fast", 4000))`. Any other raptaboard setting is `.setting("low_below", 11.0)`.
 
-**Which code the robot has** is in every checklist's report. Python finds the git commit by itself. Java does in the simulator only, as WPILib saves no
-commit with a Java deploy; `new Raptaboard("v1.2")` gives one your build knows.
+**Which code the robot has** is in every checklist's report. Python finds the git commit by itself, and so does Java in the simulator. WPILib saves no
+commit with a Java deploy, so for a robot, copy the block that does it from an example robot's
+[`build.gradle`](https://github.com/Raptacon/raptaboard-lib/blob/main/examples/java/starter/build.gradle). Nothing needs it: without it, the report just doesn't say.
+`new Raptaboard("v1.2")` gives a version of your own.
 
 ## Publishing a value
 
@@ -311,7 +313,10 @@ C++. `motion(command)` hands a command to the library. Python takes the command 
 | --- | --- | --- |
 | One press starts it, the next stops it | `toggle=True` | `.toggle()` on the step or control |
 | Something that runs while the button isn't held, such as an arm's hold | `idle=command`, `page.idle(command)` | `.idle(motion(command))`, `page.idle(motion(command))` |
-| Own more subsystems, so that the sticks don't drive | `also_own=[drivetrain]` | `motion(command, drivetrain)` |
+| Keep other subsystems still too, as many as needed | `also_own=[intake, arm]` | `motion(command, intake, arm)` |
+
+A step or page takes over only its commands' own subsystems. **Every other subsystem goes on as your robot code has it in Utility mode,** with its default
+command, so a stick that moves one still does. Name it as above to keep it still, or let your sticks and buttons work only in Teleop.
 
 If `update()` stops being called, the motors stop.
 

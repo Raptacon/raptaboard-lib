@@ -62,7 +62,10 @@ public final class Raptaboard {
   @SuppressWarnings("PMD.SingularField")
   private final IntegerPublisher m_format;
 
-  /** Uses the robot's NetworkTables. In the simulator, checklists' reports have the git branch and commit. */
+  /**
+   * Uses the robot's NetworkTables. Checklists' reports have the git branch and commit: in the simulator always, and on
+   * a robot if the project's {@code build.gradle} saves them, as the example robots' does.
+   */
   public Raptaboard() {
     this(CodeVersion.find());
   }

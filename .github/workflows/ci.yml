@@ -62,7 +62,7 @@ jobs:
           path: |
             .gradle-home/caches/modules-2
             .gradle-home/wrapper
-          key: gradle-${{ matrix.target }}-${{ hashFiles('wpilib/*.gradle', 'wpilib/gradle.properties', 'wpilib/gradle/wrapper/*.properties') }}
+          key: gradle-${{ matrix.target }}-${{ hashFiles('wpilib/*.gradle', 'wpilib/gradle.properties', 'wpilib/gradle/wrapper/*.properties', 'examples/java/*/build.gradle') }}
       - name: Build
         run: |
           export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
@@ -72,6 +72,29 @@ jobs:
         run: |
           ls -l build/allOutputs
           ls build/allOutputs/*_CLS-${{ matrix.classifier }}.zip build/allOutputs/*_CLS-${{ matrix.classifier }}static.zip
+      # With the library from the step before, as its vendordep file describes it.
+      - name: Build and test the example robots
+        if: matrix.target == 'linux'
+        run: |
+          export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
+          # This container's user isn't the files' owner, which git refuses otherwise.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          for robot in ../examples/java/*/; do
+            cmp build/repos/RaptaboardLib.json "$robot/vendordeps/RaptaboardLib.json"
+            (cd "$robot" && ./gradlew build --no-daemon --console=plain)
+            grep "$(git rev-parse --short=7 HEAD)" "$robot/build/code/raptaboard-code.txt"
+          done
+      - name: Play a session with the showcase robot
+        if: matrix.target == 'linux'
+        run: |
+          export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
+          apt-get update -qq && apt-get install -y -qq python3-venv > /dev/null
+          python3 -m venv /tmp/play
+          /tmp/play/bin/pip install --quiet --pre pyntcore==2027.1.0b1
+          cli=$(../scripts/get_raptaboard.sh)
+          cd ../examples/java/showcase
+          /tmp/play/bin/python ../../../scripts/play_showcase.py --check "$cli" -- \
+            ./gradlew run -Pheadless --no-daemon --console=plain
       # Only main saves, so pull requests don't fill the cache.
       - name: Save downloads
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
@@ -144,13 +167,9 @@ jobs:
       # raptaboard's own tool looks the showcase robot over, from a release.
       - name: Play a session with the showcase robot
         run: |
-          package="raptaboard-${RAPTABOARD_VERSION}-linux-x64"
-          curl -sSfL -o /tmp/raptaboard.tar.gz \
-            "https://github.com/tuffinmuffin/raptaboard/releases/download/v${RAPTABOARD_VERSION}/$package.tar.gz"
-          echo "${RAPTABOARD_SHA256}  /tmp/raptaboard.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/raptaboard.tar.gz -C /tmp
+          cli=$(../scripts/get_raptaboard.sh)
           cd ../examples/python/showcase
-          python ../../../scripts/play_showcase.py --check "/tmp/$package/raptaboard-cli" -- python -m robotpy sim --nogui --ws-server
+          python ../../../scripts/play_showcase.py --check "$cli" -- python -m robotpy sim --nogui --ws-server
       # As a team gets it: the built package, in a new environment, without Commands v2.
       - name: Install the built package
         run: |
