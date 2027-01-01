@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "raptaboardlib"
 # The same as libVersion in wpilib/gradle.properties (tests/test_package.py checks).
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Robot code library for raptaboard, an FRC driver dashboard"
 readme = "README.md"
 license = "MIT"
