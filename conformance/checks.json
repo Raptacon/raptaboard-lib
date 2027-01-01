@@ -1,0 +1,122 @@
+[
+  {"name": "A beam break needs a hand to come and go",
+   "step": {"check": {"beam_break": []}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+   ]},
+  {"name": "A beam break that's broken from the start fails",
+   "step": {"check": {"beam_break": []}},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "done", "passed": false, "measured": "broken from the start", "reason": "It read broken before anyone touched it"}}
+   ]},
+  {"name": "One that never changes fails at the limit",
+   "step": {"check": {"beam_break": []}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "stayed clear", "reason": "It never read broken"}}
+   ]},
+  {"name": "One that stays broken fails at the limit",
+   "step": {"check": {"beam_break": []}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "stayed broken", "reason": "It never went back to clear"}}
+   ]},
+  {"name": "The question comes while the beam is blocked",
+   "step": {"check": {"beam_break": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep the beam blocked"}},
+     {"at": 1.5, "answered": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2.5, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.5 s, then clear", "reason": null}}
+   ]},
+  {"name": "Or after it, for one person alone",
+   "step": {"check": {"beam_break": []}, "ask": true, "sticky": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2, "expect": {"phase": "asking", "message": "Seen: broken for 1.0 s, then clear"}},
+     {"at": 3, "answered": true, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+   ]},
+  {"name": "Waiting for an answer doesn't use up the time",
+   "step": {"check": {"beam_break": []}, "ask": true, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep the beam blocked"}},
+     {"at": 5, "answered": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 5.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 6, "expect": {"phase": "done", "passed": true}}
+   ]},
+  {"name": "A flickering signal is a wiring fault",
+   "step": {"check": {"beam_break": []}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.6, "sensor": false},
+     {"at": 0.7, "sensor": true},
+     {"at": 0.8, "sensor": false},
+     {"at": 0.9, "sensor": true},
+     {"at": 1, "sensor": false, "expect": {"phase": "done", "passed": false, "measured": "6 changes in a second", "reason": "The signal flickers: check the wiring"}}
+   ]},
+  {"name": "A switch works the same, in its own words",
+   "step": {"check": {"pressed": []}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Press the switch"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 2, "expect": {"phase": "done", "passed": true, "measured": "pressed for 1.0 s, then released", "reason": null}}
+   ]},
+  {"name": "Moving counts from where the step began, either way",
+   "step": {"check": {"moved": [1]}},
+   "timeline": [
+     {"at": 0, "sensor": 10, "expect": {"phase": "waiting", "message": "Move it at least 1.0 turns"}},
+     {"at": 0.5, "sensor": 10.5, "expect": {"phase": "waiting", "message": "Move it at least 1.0 turns"}},
+     {"at": 1, "sensor": 8.75, "expect": {"phase": "done", "passed": true, "measured": "moved 1.25 turns", "reason": null}}
+   ]},
+  {"name": "Not far enough fails at the limit",
+   "step": {"check": {"moved": [1]}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": 0, "expect": {"phase": "waiting", "message": "Move it at least 1.0 turns"}},
+     {"at": 0.5, "sensor": 0.5, "expect": {"phase": "waiting", "message": "Move it at least 1.0 turns"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "moved 0.5 turns", "reason": "It has to move 1.0 turns"}}
+   ]},
+  {"name": "A reading has to stay near its target for half a second",
+   "step": {"check": {"within": [2000, 50]}},
+   "timeline": [
+     {"at": 0, "sensor": 0, "expect": {"phase": "waiting", "message": "Waiting for 2000 rpm"}},
+     {"at": 0.5, "sensor": 2040, "expect": {"phase": "waiting", "message": "Waiting for 2000 rpm"}},
+     {"at": 0.8, "sensor": 2100, "expect": {"phase": "waiting", "message": "Waiting for 2000 rpm"}},
+     {"at": 1.5, "sensor": 1960, "expect": {"phase": "waiting", "message": "Waiting for 2000 rpm"}},
+     {"at": 2, "expect": {"phase": "done", "passed": true, "measured": "1960 rpm for 0.5 s", "reason": null}}
+   ]},
+  {"name": "One that's off fails at the limit, with what it read",
+   "step": {"check": {"within": [2000, 50]}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": 1500, "expect": {"phase": "waiting", "message": "Waiting for 2000 rpm"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "1500 rpm", "reason": "It has to stay within 50 of 2000"}}
+   ]},
+  {"name": "Seen passes the first time it's true",
+   "step": {"check": {"seen": []}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
+     {"at": 1, "sensor": true, "expect": {"phase": "done", "passed": true}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "done", "passed": true}}
+   ]},
+  {"name": "Or fails at the limit",
+   "step": {"check": {"seen": []}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "reason": "Took longer than 2 s"}}
+   ]},
+  {"name": "With no limit, it waits",
+   "step": {"check": {"seen": []}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
+     {"at": 60, "expect": {"phase": "waiting"}}
+   ]}
+]

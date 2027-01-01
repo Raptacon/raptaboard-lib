@@ -1,0 +1,237 @@
+[
+  {"name": "It runs only while the button is held",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 2, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "Disabling stops it, and enabling again needs a new press",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "enabled": false, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 1.5, "enabled": true, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 2.5, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "It runs in Utility mode only, not in Teleop",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "mode": "teleop", "expect": {"phase": "blocked", "motor": "default"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "blocked", "motor": "default"}},
+     {"at": 1, "mode": "utility", "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 1.5, "button": false, "expect": {"phase": "ready", "motor": "off"}}
+   ]},
+  {"name": "Nor in Autonomous",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "mode": "auto", "expect": {"phase": "blocked", "motor": "default"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "blocked", "motor": "default"}}
+   ]},
+  {"name": "Leaving Utility mode stops it",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "mode": "teleop", "expect": {"phase": "blocked", "motor": "default"}}
+   ]},
+  {"name": "It never runs with the FMS connected",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "fms": true, "expect": {"phase": "blocked", "motor": "default"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "blocked", "motor": "default"}}
+   ]},
+  {"name": "The FMS connecting stops it",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "fms": true, "expect": {"phase": "blocked", "motor": "default"}},
+     {"at": 1.5, "fms": false, "expect": {"phase": "blocked", "motor": "off"}}
+   ]},
+  {"name": "Unplugging the controller stops it, and plugging it in starts nothing",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "plugged_in": false, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 1.5, "plugged_in": true, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 2.5, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "A button that's already down starts nothing",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "open": false, "enabled": true, "button": true, "expect": {"motor": "default"}},
+     {"at": 0.5, "open": true, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 1, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 1.5, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "Leaving it stops it, and gives the subsystem back",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "open": false, "expect": {"motor": "default"}},
+     {"at": 1.5, "open": true, "expect": {"phase": "blocked", "motor": "off"}}
+   ]},
+  {"name": "raptaboard closing stops it",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "dashboard": false, "expect": {"motor": "default"}}
+   ]},
+  {"name": "It stops when the robot's code no longer calls update",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "updates": false, "expect": {"motor": "off"}}
+   ]},
+  {"name": "Cancelling every command stops it",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "cancel_all": true, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 1.5, "button": false, "expect": {"phase": "ready", "motor": "off"}}
+   ]},
+  {"name": "The robot's own button can't take the subsystem",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "own_button": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 1, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "own_button": false, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2, "own_button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "It waits for a command that can't be interrupted",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "page": {},
+   "timeline": [
+     {"at": 0, "open": false, "enabled": true, "taken": true, "expect": {"motor": "taken"}},
+     {"at": 0.5, "open": true, "expect": {"phase": "blocked", "motor": "taken"}},
+     {"at": 1, "button": true, "expect": {"phase": "blocked", "motor": "taken"}},
+     {"at": 1.5, "taken": false, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 2.5, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "A toggle runs until the next press",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "toggle": true},
+   "page": {"toggle": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "button": false, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2, "button": true, "expect": {"motor": "off"}},
+     {"at": 2.5, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 3, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "Disabling turns a toggle off",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "toggle": true},
+   "page": {"toggle": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "button": false, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "enabled": false, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2, "enabled": true, "expect": {"phase": "ready", "motor": "off"}}
+   ]},
+  {"name": "Unplugging the controller turns a toggle off",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "toggle": true},
+   "page": {"toggle": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "button": false, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "plugged_in": false, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2, "plugged_in": true, "expect": {"phase": "ready", "motor": "off"}}
+   ]},
+  {"name": "An idle command runs between presses, and only while it may",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "idle": true},
+   "page": {"idle": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "idle"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "button": false, "expect": {"phase": "ready", "motor": "idle"}},
+     {"at": 1.5, "mode": "teleop", "expect": {"phase": "blocked", "motor": "default"}}
+   ]},
+  {"name": "The time limit stops a step, and fails it",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "limit": 2},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2.5, "expect": {"phase": "done", "motor": "off", "passed": false, "reason": "It has to stay within 50 of 2000"}},
+     {"at": 3, "button": false, "expect": {"phase": "done", "motor": "off"}},
+     {"at": 3.5, "button": true, "expect": {"phase": "done", "motor": "off"}}
+   ]},
+  {"name": "The time limit stops a page's button until it's let go",
+   "page": {"limit": 2},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2.5, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 3, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 3.5, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]},
+  {"name": "The time limit stops a page's toggle too",
+   "page": {"limit": 2, "toggle": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "button": false, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2.5, "expect": {"phase": "ready", "motor": "off"}}
+   ]},
+  {"name": "A step stops once its check passes, with the button still down",
+   "step": {"command": true, "check": {"within": [2000, 50]}},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "sensor": 1990, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "expect": {"phase": "done", "motor": "off", "passed": true}}
+   ]},
+  {"name": "With a question, it runs on until the button is let go",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "ask": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "sensor": 2000, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 2.5, "button": false, "expect": {"phase": "done", "motor": "off", "passed": true}}
+   ]},
+  {"name": "With only a question, letting go is the end of it",
+   "step": {"command": true, "ask": true},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "button": false, "expect": {"phase": "done", "motor": "off", "passed": true}}
+   ]},
+  {"name": "A new try needs a new press",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "limit": 1},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1.5, "expect": {"phase": "done", "motor": "off", "passed": false}},
+     {"at": 2, "open": true, "expect": {"phase": "blocked", "motor": "off"}},
+     {"at": 2.5, "button": false, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 3, "button": true, "expect": {"phase": "running", "motor": "on"}}
+   ]}
+]
