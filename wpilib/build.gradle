@@ -218,6 +218,12 @@ model {
             tasks.withType(CppCompile) { dependsOn generateCatalog, generateDocsExample }
             // The tests that every language shares.
             cppCompiler.define 'RAPTABOARD_CONFORMANCE', "\"${file('../conformance').path.replace('\\', '/')}\""
+            // Stops the tests at memory used after it's gone, which otherwise often works by luck.
+            // Only in the tests: they compile a copy of the library of their own.
+            if (buildType.name == 'debug' && targetPlatform.name in ['linuxx86-64', 'osxuniversal']) {
+                cppCompiler.args '-fsanitize=address', '-fno-omit-frame-pointer'
+                linker.args '-fsanitize=address'
+            }
         }
 
         // The Java tests use WPILib's native libraries, from where this test is installed.
@@ -235,6 +241,11 @@ model {
     }
 
   }
+}
+
+// Not its report of what's still in memory at the end, which is WPILib's.
+tasks.withType(RunTestExecutable).configureEach {
+  environment 'ASAN_OPTIONS', 'detect_leaks=0'
 }
 
 apply from: 'publish.gradle'

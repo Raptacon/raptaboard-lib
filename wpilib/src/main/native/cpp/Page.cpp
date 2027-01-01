@@ -443,7 +443,9 @@ void Page::Hint(std::string_view title, Axis axis, const Controller& controller,
 
 void Page::Save(const std::filesystem::path& path) const {
   auto tabs = json::array(m_data->Tab());
-  for (const auto& deck : DeckTabs(*m_data).get_array()) {
+  // By name, as GCC doesn't keep a nameless one until the loop's end.
+  auto decks = DeckTabs(*m_data);
+  for (const auto& deck : decks.get_array()) {
     tabs.emplace_back(json{deck});
   }
   std::ofstream file{path, std::ios::binary};
