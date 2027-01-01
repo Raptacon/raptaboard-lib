@@ -115,7 +115,7 @@ is built for each system:
 
 - **Starter:** one page with a graph and a slider, and a checklist with two steps. Short enough to read in a minute.
 - **Showcase:** a simulated flywheel and feeder that need no hardware. A page with Stream Deck keys and motor controls, a checklist
-  with every kind of step, menus, a notification and controller hints. It's also what the tests run.
+  with every kind of step, menus, a notification and controller hints. It's also what the tests run. *Both are written in Python.*
 
 robot-2027's `examples/dashboard-test` stays there: it tests raptaboard's widgets, not this library.
 

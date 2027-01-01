@@ -16,6 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # The raptaboard release to check the showcase robot with, and the sha256 of its linux-x64.tar.gz
+  RAPTABOARD_VERSION: "0.8.1"
+  RAPTABOARD_SHA256: b80e9a1a9dea2958ded4271a06a92369a4c3659f7c957e774024718c62265344
   MDBOOK_VERSION: "0.5.4"
   # sha256 of mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz
   MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
@@ -125,14 +128,29 @@ jobs:
           pip install --pre -e ".[commands]" --group dev build
       - name: Lint
         run: |
-          ruff check --output-format=github .
-          ruff format --check .
+          ruff check --output-format=github --config pyproject.toml . ../examples ../scripts
+          ruff format --check --config pyproject.toml . ../examples ../scripts
       - name: Test
         run: python -m pytest --cov --cov-report=term --cov-report=json:coverage/python.json --cov-report=html:coverage/python-html
       - uses: actions/upload-artifact@v7
         with:
           name: coverage-python
           path: python/coverage
+      - name: Test the example robots
+        run: |
+          for robot in ../examples/python/*/; do
+            (cd "$robot" && python -m robotpy test)
+          done
+      # raptaboard's own tool looks the showcase robot over, from a release.
+      - name: Play a session with the showcase robot
+        run: |
+          package="raptaboard-${RAPTABOARD_VERSION}-linux-x64"
+          curl -sSfL -o /tmp/raptaboard.tar.gz \
+            "https://github.com/tuffinmuffin/raptaboard/releases/download/v${RAPTABOARD_VERSION}/$package.tar.gz"
+          echo "${RAPTABOARD_SHA256}  /tmp/raptaboard.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/raptaboard.tar.gz -C /tmp
+          cd ../examples/python/showcase
+          python ../../../scripts/play_showcase.py --check "/tmp/$package/raptaboard-cli" -- python -m robotpy sim --nogui --ws-server
       # As a team gets it: the built package, in a new environment, without Commands v2.
       - name: Install the built package
         run: |
