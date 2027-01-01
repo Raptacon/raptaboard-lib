@@ -15,7 +15,7 @@ python -m robotpy sync
 python -m robotpy sim
 ```
 
-In Java, the library isn't on Maven Central yet, so build it first. That needs a JDK 25 and a C++ compiler:
+The Java ones use this repository's own build of the library, so build it first. That needs a JDK 25 and a C++ compiler:
 
 ```
 cd wpilib

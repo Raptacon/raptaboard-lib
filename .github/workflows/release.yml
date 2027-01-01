@@ -1,15 +1,20 @@
-# Publishes the Python library to PyPI when a version tag such as v0.1.0 is pushed. Java and C++ join it when they're released.
+# Publishes the library when a version tag such as v0.1.0 is pushed: Python on PyPI, Java on Maven Central, and the vendordep
+# file that Java teams install from on the documentation's site. C++ joins when it's written.
+#
+# Started by hand (Actions > Release > Run workflow), it's a trial: Maven Central checks the files and nothing is published.
 #
 # PyPI knows this file by its name, and the `pypi` environment by its name (trusted publishing, so there's no password):
-# don't rename either without changing PyPI's settings for raptaboardlib. The environment waits for a person's approval.
+# don't rename either without changing PyPI's settings for raptaboardlib. Maven Central's token and the signing key are secrets of
+# the `maven-central` environment. Both environments wait for a person's approval.
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  # A change to this file builds the package, and publishes nothing.
+  workflow_dispatch:
+  # A change to these files builds the packages, and publishes nothing.
   pull_request:
-    paths: [".github/workflows/release.yml"]
+    paths: [".github/workflows/release.yml", "scripts/maven_central.py", "wpilib/publish.gradle"]
 
 permissions:
   contents: read
@@ -47,9 +52,27 @@ jobs:
           name: pypi
           path: python/dist
 
+  # With the C++ library for Linux, which only a trial sends.
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: wpilib/systemcore-cross-debian:trixie
+    defaults:
+      run:
+        working-directory: wpilib
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gradle/actions/wrapper-validation@v6
+      - run: ./gradlew build publish --no-daemon --console=plain
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maven
+          path: wpilib/build/repos
+
+  # Both are built before either is published.
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, java]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -64,6 +87,78 @@ jobs:
           name: pypi
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  maven:
+    if: github.event_name != 'pull_request'
+    needs: [build, java]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: maven-central
+      url: https://central.sonatype.com/artifact/io.github.raptacon/raptaboardlib-java
+    env:
+      MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+      MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+      MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+      MAVEN_SIGNING_PASSPHRASE: ${{ secrets.MAVEN_SIGNING_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: maven
+          path: maven
+      - name: Try Java
+        if: github.ref_type != 'tag'
+        run: python3 scripts/maven_central.py trial maven/releases raptaboardlib-java
+      - name: Try C++
+        if: github.ref_type != 'tag' && !cancelled()
+        run: python3 scripts/maven_central.py trial maven/releases raptaboardlib-cpp
+      - name: Publish Java
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: python3 scripts/maven_central.py publish maven/releases raptaboardlib-java
+
+  # As a team gets it: this checkout has no build of the library, so it has to come from Maven Central.
+  install-java:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: maven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: wpilib/systemcore-cross-debian:trixie
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the starter robot with it
+        shell: bash
+        working-directory: examples/java/starter
+        run: |
+          # A new version can take a while to reach the download server.
+          for try in {1..10}; do
+            ./gradlew build --refresh-dependencies --no-daemon --console=plain && exit
+            sleep 120
+          done
+          exit 1
+
+  # The vendordep file goes up last, once what it names can be installed. CI puts the newest release's on the site.
+  vendordep:
+    needs: install-java
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: maven
+          path: maven
+      - name: Make the GitHub release
+        run: |
+          preview=$([[ "$GITHUB_REF_NAME" =~ [0-9](a|b|rc)[0-9] ]] && echo --prerelease || true)
+          gh release create "$GITHUB_REF_NAME" maven/RaptaboardLib.json --verify-tag --generate-notes $preview
+      - name: Update the site
+        run: gh workflow run ci.yml --ref main
 
   # As a team gets it
   install:

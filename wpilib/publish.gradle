@@ -198,6 +198,7 @@ publishing {
             scm {
                 url = 'https://github.com/Raptacon/raptaboard-lib'
                 connection = 'scm:git:https://github.com/Raptacon/raptaboard-lib.git'
+                developerConnection = 'scm:git:ssh://git@github.com/Raptacon/raptaboard-lib.git'
             }
         }
     }

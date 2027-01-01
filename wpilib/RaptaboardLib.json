@@ -16,23 +16,5 @@
     }
   ],
   "jniDependencies": [],
-  "cppDependencies": [
-    {
-      "groupId": "${groupId}",
-      "artifactId": "${artifactId}-cpp",
-      "version": "${version}",
-      "libName": "raptaboardlib",
-      "headerClassifier": "headers",
-      "sourcesClassifier": "sources",
-      "sharedLibrary": false,
-      "skipInvalidPlatforms": true,
-      "binaryPlatforms": [
-        "linuxsystemcore",
-        "linuxarm64",
-        "linuxx86-64",
-        "windowsx86-64",
-        "osxuniversal"
-      ]
-    }
-  ]
+  "cppDependencies": []
 }

@@ -53,12 +53,16 @@ docs/          the documentation site (book.toml)
 | Java, C++ | pastes the vendordep's URL in WPILib VS Code (Manage Vendor Libraries) | a vendordep JSON file, and the builds on Maven Central |
 
 - **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
-  a signing key and proof that we own the `io.github.raptacon` name. *To prove first:* that it takes our C++ builds. If not, a
-  Maven repository on GitHub Pages.
+  a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). *To prove first:* that it takes our C++
+  builds. If not, a Maven repository on GitHub Pages.
+  - **Only Java is published** until C++ is written, as a version can't be taken back. The vendordep names no C++ until then.
+  - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back.
+  - Its token and the signing key are secrets of the `maven-central` environment, which the same owners approve. The token can expire.
+- **The vendordep file** is on each GitHub release, and the documentation's site has the newest one's.
 - **PyPI** through trusted publishing, so there's no password to keep.
   - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, merge, then push a tag with it, such as `v0.1.0`.
     `.github/workflows/release.yml` tests and builds it, then waits for one of Raptacon's owners to approve it
-    (the `pypi` environment, in the repo's settings, lists them).
+    (the `pypi` and `maven-central` environments, in the repo's settings, list them).
   - A version can never be uploaded twice, not even after deleting it.
   - **`0.1.0a1`** is an early preview, and keeps the name: PyPI gives a name to whoever uploads first.
 - **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
@@ -138,7 +142,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - Topics go under `/raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python and Java.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
-3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central.
+3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central (the release job is written, 2027-01-01; to be tried).
 4. **C++:** the same.
 5. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 

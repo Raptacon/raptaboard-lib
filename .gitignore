@@ -8,6 +8,6 @@ coverage/
 /examples/**/simgui*.json
 /examples/**/.venv/
 /examples/python/**/.wpilib/
-/examples/**/__pycache__/
+__pycache__/
 /examples/java/*/.gradle/
 /examples/java/*/build/
