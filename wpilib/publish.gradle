@@ -176,6 +176,31 @@ publishing {
             url = releasesRepoUrl
         }
     }
+
+    // Maven Central takes nothing without these.
+    publications.withType(MavenPublication).configureEach {
+        pom {
+            name = 'raptaboard-lib'
+            description = 'Robot code library for raptaboard, an FRC driver dashboard'
+            url = 'https://raptacon.github.io/raptaboard-lib/'
+            licenses {
+                license {
+                    name = 'MIT License'
+                    url = 'https://github.com/Raptacon/raptaboard-lib/blob/main/LICENSE'
+                }
+            }
+            developers {
+                developer {
+                    name = 'FRC Team 3200 (Raptacon)'
+                    url = 'https://github.com/Raptacon'
+                }
+            }
+            scm {
+                url = 'https://github.com/Raptacon/raptaboard-lib'
+                connection = 'scm:git:https://github.com/Raptacon/raptaboard-lib.git'
+            }
+        }
+    }
 }
 
 task cleanReleaseRepo(type: Delete) {
