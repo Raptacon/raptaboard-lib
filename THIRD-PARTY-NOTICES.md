@@ -8,4 +8,4 @@ raptaboard-lib is under the [MIT license](LICENSE). These parts came from, or fo
 - **The Gradle wrapper** (`wpilib/gradlew`, `wpilib/gradlew.bat`, `wpilib/gradle/wrapper/`) is from
   [Gradle](https://github.com/gradle/gradle), under the Apache License 2.0.
 - **ElasticLib**, from the [Elastic dashboard](https://github.com/Gold872/elastic_dashboard) (MIT license, Gold87 and other Elastic
-  contributors): `Elastic.java` and `elasticlib.h` have the same names and behavior, in code of our own.
+  contributors): `elasticlib.py`, `Elastic.java` and `elasticlib.h` have the same names and behavior, in code of our own.

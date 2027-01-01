@@ -2,8 +2,8 @@
 Menus, checkboxes and labels at the top of raptaboard's window (from version 0.8.1).
 
 They're for the few things people want whatever tab is open: the auto to run,
-or which code the robot has. :func:`menu_add` shows one and
-:func:`menu_remove` takes it away, so robot code can have one there only when
+or which code the robot has. ``rb.menu(title, item)`` shows one and ``rb.remove_menu(title)`` takes
+it away (:class:`~raptaboardlib.raptaboard.Raptaboard`), so robot code can have one there only when
 it's useful, such as a menu of tests only in Utility mode.
 
 **Picking or ticking one must never move the robot.** They're small and easy to
@@ -20,11 +20,12 @@ name and a topic that's already on the dashboard:
 ======================  ============================================================
 
 Example:
-    >>> from raptaboardlib import checkbox, chooser, info, menu_add, menu_remove
-    >>> menu_add("Auto", chooser("/Tunables/Auto mode"), hint="What autonomous runs")
-    >>> menu_add("Log extra", checkbox("/Tunables/Log extra"))
-    >>> menu_add("Code", info("/Telemetry/Code/version"), row=1)
-    >>> menu_remove("Code")
+    >>> from raptaboardlib import Raptaboard, checkbox, chooser, info
+    >>> rb = Raptaboard()
+    >>> rb.menu("Auto", chooser("/Tunables/Auto mode"), hint="What autonomous runs")
+    >>> rb.menu("Log extra", checkbox("/Tunables/Log extra"))
+    >>> rb.menu("Code", info("/Telemetry/Code/version"), row=1)
+    >>> rb.remove_menu("Code")
 """
 
 import json
@@ -34,7 +35,6 @@ from dataclasses import dataclass
 import ntcore
 
 from raptaboardlib.catalog import PageError
-from raptaboardlib.pages import FORMAT
 from raptaboardlib.widgets import check_topic
 
 MOST = {1: 2, 2: 2, 3: 6}
@@ -58,23 +58,6 @@ class MenuItem:
 
     kind: str
     topic: str
-
-
-@dataclass
-class _Shown:
-    """An item on the dashboard now."""
-
-    row: int
-    text: str
-    topic: ntcore.StringPublisher
-    format: ntcore.IntegerPublisher
-
-
-_shown: dict[str, _Shown] = {}
-"""Every item there now, by id. A topic goes away with its publisher, so they're kept here."""
-
-_order: dict[str, int] = {}
-"""Each item's place, by id: the order they were first added in. One that comes back gets its old place."""
 
 
 def chooser(topic: str) -> MenuItem:
@@ -112,73 +95,59 @@ def _id(title: str) -> str:
     return id
 
 
-def menu_add(
-    title: str,
-    item: MenuItem,
-    *,
-    hint: str = "",
-    row: int = 3,
-    warn: bool = False,
-    instance: ntcore.NetworkTableInstance | None = None,
-) -> None:
-    """Show an item at the top of raptaboard's window, or change the one with this title.
+@dataclass
+class _Shown:
+    """An item on the dashboard now."""
 
-    Adding the same one again does nothing, so it can be called every loop.
-
-    Args:
-        title: Its short name, such as ``"Auto"``.
-        item: What it shows: :func:`chooser`, :func:`checkbox` or :func:`info`.
-        hint: More about it, shown when the mouse is on it.
-        row: 3, the robot's own row, or one of raptaboard's: 1, before the
-            connection, or 2, after the lock and the bell.
-        warn: Draw it in orange, as something to look at.
-        instance: The NetworkTables to use. Left out, the robot's.
-
-    Raises:
-        PageError: If the title or hint is too long, there's no such row, or the row is full.
-
-    Example:
-        >>> menu_add("Pit mode", checkbox("/Tunables/Pit mode"), hint="Slower driving")
-        >>> menu_remove("Pit mode")
-    """
-    id = _id(title)
-    if not isinstance(item, MenuItem):
-        raise PageError(f"{title}: the item must come from chooser(), checkbox() or info().")
-    if len(hint) > LONGEST_HINT:
-        raise PageError(f"{title}: the hint can have at most {LONGEST_HINT} characters.")
-    if row not in MOST:
-        raise PageError(f"{title}: there is no row {row}, only 1, 2 and 3.")
-    others = sum(1 for other, shown in _shown.items() if other != id and shown.row == row)
-    if others >= MOST[row]:
-        raise PageError(f"{title}: row {row} is full, with {MOST[row]}. Remove one, or put it on a page.")
-
-    order = _order.setdefault(id, len(_order))
-    details = {"id": id, "title": title, "kind": item.kind, "topic": item.topic, "row": row, "order": order}
-    if hint:
-        details["hint"] = hint
-    if warn:
-        details["warn"] = True
-    text = json.dumps(details, ensure_ascii=False)
-
-    shown = _shown.get(id)
-    if shown is None:
-        nt = instance or ntcore.NetworkTableInstance.get_default()
-        version = nt.get_integer_topic("/raptaboard/Format").publish()
-        version.set(FORMAT)
-        topic = nt.get_string_topic(f"/raptaboard/Menus/{id}").publish_ex("json", {})
-        shown = _shown[id] = _Shown(row, "", topic, version)
-    if shown.text != text:
-        shown.topic.set(text)
-        shown.row, shown.text = row, text
+    row: int
+    text: str
+    topic: ntcore.StringPublisher
 
 
-def menu_remove(title: str) -> None:
-    """Take an item away. Does nothing if it isn't there.
+class Menus:
+    """Every item there now. You don't need it: :class:`~raptaboardlib.raptaboard.Raptaboard` uses it.
 
     Args:
-        title: The title it was added with.
+        nt: The NetworkTables to use.
     """
-    shown = _shown.pop(_id(title), None)
-    if shown is not None:
-        shown.topic.close()
-        shown.format.close()
+
+    def __init__(self, nt: ntcore.NetworkTableInstance) -> None:
+        self._nt = nt
+        self._shown: dict[str, _Shown] = {}
+        self._order: dict[str, int] = {}
+        """Each item's place, by id: the order they were first added in. One that comes back gets its old place."""
+
+    def add(self, title: str, item: MenuItem, hint: str, row: int, warn: bool) -> None:
+        """Show an item, or change the one with this title. The arguments are ``Raptaboard.menu``'s."""
+        id = _id(title)
+        if not isinstance(item, MenuItem):
+            raise PageError(f"{title}: the item must come from chooser(), checkbox() or info().")
+        if len(hint) > LONGEST_HINT:
+            raise PageError(f"{title}: the hint can have at most {LONGEST_HINT} characters.")
+        if row not in MOST:
+            raise PageError(f"{title}: there is no row {row}, only 1, 2 and 3.")
+        others = sum(1 for other, shown in self._shown.items() if other != id and shown.row == row)
+        if others >= MOST[row]:
+            raise PageError(f"{title}: row {row} is full, with {MOST[row]}. Remove one, or put it on a page.")
+
+        order = self._order.setdefault(id, len(self._order))
+        details = {"id": id, "title": title, "kind": item.kind, "topic": item.topic, "row": row, "order": order}
+        if hint:
+            details["hint"] = hint
+        if warn:
+            details["warn"] = True
+        text = json.dumps(details, ensure_ascii=False)
+
+        shown = self._shown.get(id)
+        if shown is None:
+            topic = self._nt.get_string_topic(f"/raptaboard/Menus/{id}").publish_ex("json", {})
+            shown = self._shown[id] = _Shown(row, "", topic)
+        if shown.text != text:
+            shown.topic.set(text)
+            shown.row, shown.text = row, text
+
+    def remove(self, title: str) -> None:
+        """Take an item away. Does nothing if it isn't there."""
+        shown = self._shown.pop(_id(title), None)
+        if shown is not None:
+            shown.topic.close()

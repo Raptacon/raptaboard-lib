@@ -1,6 +1,7 @@
 # The API
 
-Status: **a proposal to review.** None of this can be installed yet, and the code here hasn't been compiled.
+Status: **Python is written** and comes with the next preview; the one on PyPI now (0.1.0a1) still has the older names. Its example below runs in
+CI. Java and C++ are a proposal: that code hasn't been compiled.
 
 ## The idea
 
@@ -70,12 +71,15 @@ public class Robot extends TimedRobot {
 ### Python
 
 ```python
+import commands2
+from wpilib import Gamepad
+
 from raptaboardlib import (
     Checklist, Page, Raptaboard, beam_break, chooser, controller_button, gauge, graph, line, slider, step, within,
 )
 
 SETPOINT = "/Tunables/Shooter/setpoint"
-A = controller_button(0, "face_down")
+A = controller_button(0, Gamepad.Button.FACE_DOWN)
 
 
 class Robot(commands2.TimedCommandRobot):
@@ -155,7 +159,7 @@ Python names; Java has `openPage`, C++ `OpenPage`, and so on.
 | --- | --- |
 | `add(page_or_list)` | check it and send it. Adding a changed page again updates it |
 | `remove(page)` | take a page back, such as when its test ends |
-| `publish(name, function)` | send what a function returns, on every `update` ([below](#publishing-a-value)) |
+| `publish(name, function, unit=)` | send what a function returns, on every `update` ([below](#publishing-a-value)) |
 | `menu(title, item)`, `remove_menu(title)` | a menu, checkbox or label at the top of the window |
 | `select_tab(tab)` | show a tab, by name or number, or a `Page`. From ElasticLib |
 | `send_notification(notification)` | a message over the dashboard. From ElasticLib |
@@ -180,6 +184,8 @@ page.row(gauge(speed, 0, 6000));
 - **Values go from the robot to the dashboard.** `shooter::getSpeed` is Java for "this method, to call later". Every `rb.update()` calls it and sends the
   result to NetworkTables, under the name given.
 - **`speed` isn't the number.** It says which topic to show, for widgets. Robot code that wants the number calls `shooter.getSpeed()`, as always.
+- **It goes through WPILib's telemetry,** so the topic is `/Telemetry/Shooter/speed`, and the value is in the robot's log too when that is on. It can be a
+  number, a boolean, text, a WPILib type such as a `Pose2d`, or a list of one of those.
 - **A topic that's there already** needs none of this: give a widget its path, such as `"/Telemetry/Shooter/speed"`.
 
 ## Building steps and widgets first
@@ -199,7 +205,22 @@ if (practiceBot) {
 list.add(beam);
 ```
 
+Python has only the short way: with keywords, a loop or an `if` can pick an option's value before the call. Its widgets are values, so they can be made first.
+
 `rb.add(list)` is what checks everything and sends it. After changing a list or page later, add it again.
+
+## Controllers
+
+Buttons are WPILib's own, for a step, a page's control, or a hint about a button the robot code has bound itself:
+
+```python
+A = controller_button(self.driver, Gamepad.Button.FACE_DOWN, name="driver")
+page.hint("Run the intake", Gamepad.Button.FACE_RIGHT, controller=self.driver, how="hold")
+page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=self.driver)
+```
+
+The controller is its number in the Driver Station, or any of WPILib's controller objects, such as a `CommandXboxController`. `Gamepad.Button` names a
+button by its place, so it's the same for every make of controller. A hint takes an axis for a stick or trigger.
 
 ## Time
 
@@ -254,7 +275,7 @@ New code can use the same two calls on `Raptaboard` (`rb.selectTab("Climb")`), w
 **With the Elastic dashboard:** both calls work there too. Pages, checklists and menus are raptaboard's: in Elastic they don't show, and do no harm. So a team can
 use this library whichever dashboard is open.
 
-**Python on RobotPy 2027:** Elastic's own `elasticlib.py` doesn't run there yet (tried 2026-12-31 on 2027.1.0b1: `NetworkTableInstance` has no `getDefault`). Ours will.
+**Python on RobotPy 2027:** Elastic's own `elasticlib.py` doesn't run there yet (tried 2026-12-31 on 2027.1.0b1: `NetworkTableInstance` has no `getDefault`). Ours does.
 
 ## Motors
 
@@ -298,24 +319,22 @@ Check warm = () -> look -> {
 
 The outer function runs when the step opens, so each try starts fresh.
 
-## Mistakes
+## When something goes wrong
 
-**On a robot, everything that works keeps working.** A dashboard mistake must not stop a robot at an event.
+**A page or checklist that can't be right** is an ordinary error, everywhere: a misspelled setting, two widgets on top of each other, the same id
+twice. It's the same every time the code starts, so the simulator and the tests find it before the robot does. Nothing guards against skipping them.
 
-| Mistake | In tests and the simulator | On a robot |
+**One of the robot's own functions that fails while it runs** is different: a sensor that can't be read, or a loose CAN wire, may happen only on the robot. That
+must not stop it at an event.
+
+| What fails | In tests and the simulator | On a robot |
 | --- | --- | --- |
-| A page or list that can't be right: a misspelled setting, two widgets on top of each other | stops the program, saying what to fix | only that page or list is left out |
-| A function of the robot's fails while running, such as one given to `publish` | the same | that value stops, or that step fails; its motors stop |
+| A function given to `publish` | stops the program with the error | nothing is sent until it works again |
+| A step's check, or its command | the same | the step fails, and its motors stop |
+| The command of a page's button | the same | its motors stop, until the button is pressed again |
 
-These are nearly always programming errors, and the first kind is the same every time the code starts. So `robotpy test`, `./gradlew test` or the simulator finds it before
-the robot does.
-
-**What was left out is never silent.** On a robot, each one gives:
-
-- a WPILib alert, which any dashboard's alerts widget shows: `Page "Flywheel" left out: Radial Gauge has no setting 'max_valeu'. Did you mean 'max_value'?`
-- the same in the Driver Station's messages and the robot's log, with the line of code.
-
-This is new: `raptaboard_robot` always raises an error, on a robot too.
+On a robot each one gives a WPILib alert, which any dashboard's alerts widget shows, such as `Value "Shooter/speed" fails: OSError: CAN timeout`, and a message in the
+Driver Station. The alert goes away once it works again.
 
 ## Settled in review
 
@@ -323,5 +342,6 @@ This is new: `raptaboard_robot` always raises an error, on a robot too.
 
 1. `value(...)` is now `publish(...)`, as it was easy to take for something to read, and `getRpm` for a unit. Units have an option of their own.
 2. Chained options stay. Making a step first, changing it and adding it works too.
-3. A broken page or list is left out on a robot, always with a message.
+3. ~~A broken page or list is left out on a robot, always with a message.~~ Changed on #8: it's an error there too, as tests find it first.
+   Only what fails while running is handled on a robot.
 4. Java takes seconds or WPILib's `Time`.

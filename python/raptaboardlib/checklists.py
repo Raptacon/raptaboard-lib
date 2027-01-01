@@ -6,7 +6,7 @@ lists, so each subsystem has its own and "After match" is made of them. A
 mistake, such as the same step id twice, is a :class:`ChecklistError` when the
 code runs, so ``python -m robotpy test`` finds it.
 
-This file only describes the lists. ``raptaboardlib/checkout.py`` shows
+This file only describes the lists. ``rb.add(checklist)`` (:class:`~raptaboardlib.raptaboard.Raptaboard`) shows
 them on the dashboard, and ``raptaboardlib/checks.py`` has the checks.
 
 Example:

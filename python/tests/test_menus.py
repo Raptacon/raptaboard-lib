@@ -12,7 +12,7 @@ import subprocess
 import ntcore
 import pytest
 
-from raptaboardlib import PageError, checkbox, chooser, info, menu_add, menu_remove
+from raptaboardlib import PageError, Raptaboard, checkbox, chooser, info
 from raptaboardlib.code_version import CodeVersion, from_deploy, from_git
 from raptaboardlib.pages import FORMAT
 
@@ -26,19 +26,6 @@ def test_examples_in_docstrings(name):
     assert result.failed == 0
 
 
-@pytest.fixture
-def nt():
-    """A NetworkTables of the test's own, with every item taken out before (the examples leave some) and after."""
-    network = ntcore.NetworkTableInstance.create()
-    network.start_local()
-    titles = [f"Item {i}" for i in range(8)] + ["Auto", "Code", "Log extra"]
-    for title in titles:
-        menu_remove(title)
-    yield network
-    for title in titles:
-        menu_remove(title)
-
-
 def shown(nt: ntcore.NetworkTableInstance, id: str) -> dict | None:
     """What's published for an item, or None if it isn't there."""
     topic = nt.get_string_topic(BAR + id)
@@ -50,7 +37,8 @@ def shown(nt: ntcore.NetworkTableInstance, id: str) -> dict | None:
 
 class TestLibrary:
     def test_adding_changing_and_removing(self, nt):
-        menu_add("Auto", chooser("/Tunables/Auto mode/"), hint="What runs", instance=nt)
+        rb = Raptaboard(instance=nt)
+        rb.menu("Auto", chooser("/Tunables/Auto mode/"), hint="What runs")
         first = shown(nt, "auto")
         assert first is not None
         order = first.pop("order")
@@ -63,28 +51,29 @@ class TestLibrary:
             "hint": "What runs",
         }
         assert nt.get_integer_topic("/raptaboard/Format").subscribe(0).get() == FORMAT
-        menu_add("Code", info("/Telemetry/Code/version"), row=2, warn=True, instance=nt)
+        rb.menu("Code", info("/Telemetry/Code/version"), row=2, warn=True)
         code = shown(nt, "code")
         assert code["warn"] is True and code["order"] > order
-        menu_remove("Auto")
-        menu_remove("Auto")
+        rb.remove_menu("Auto")
+        rb.remove_menu("Auto")
         assert shown(nt, "auto") is None
-        menu_add("Auto", checkbox("/Tunables/Auto"), row=1, instance=nt)
+        rb.menu("Auto", checkbox("/Tunables/Auto"), row=1)
         again = shown(nt, "auto")
         assert (again["kind"], again["row"], again["order"]) == ("checkbox", 1, order), "back in its old place"
 
     def test_a_full_row(self, nt):
+        rb = Raptaboard(instance=nt)
         for i in range(6):
-            menu_add(f"Item {i}", info("/a"), instance=nt)
+            rb.menu(f"Item {i}", info("/a"))
         with pytest.raises(PageError, match="row 3 is full"):
-            menu_add("Item 6", info("/a"), instance=nt)
-        menu_add("Item 5", info("/b"), instance=nt)  # there already, so it only changes
-        menu_add("Item 6", info("/a"), row=1, instance=nt)
-        menu_add("Item 7", info("/a"), row=1, instance=nt)
+            rb.menu("Item 6", info("/a"))
+        rb.menu("Item 5", info("/b"))  # there already, so it only changes
+        rb.menu("Item 6", info("/a"), row=1)
+        rb.menu("Item 7", info("/a"), row=1)
         with pytest.raises(PageError, match="row 1 is full"):
-            menu_add("Item 5", info("/b"), row=1, instance=nt)
-        menu_remove("Item 7")
-        menu_add("Item 5", info("/b"), row=1, instance=nt)
+            rb.menu("Item 5", info("/b"), row=1)
+        rb.remove_menu("Item 7")
+        rb.menu("Item 5", info("/b"), row=1)
         assert shown(nt, "item-5")["row"] == 1
 
     @pytest.mark.parametrize(
@@ -98,13 +87,13 @@ class TestLibrary:
     )
     def test_mistakes(self, title, options, why):
         with pytest.raises(PageError, match=why):
-            menu_add(title, info("/a"), **options)
+            Raptaboard().menu(title, info("/a"), **options)
 
     def test_wrong_items(self):
         with pytest.raises(PageError, match="full path"):
             info("Telemetry/Code")
         with pytest.raises(PageError, match="must come from"):
-            menu_add("Auto", "/Tunables/Auto mode")
+            Raptaboard().menu("Auto", "/Tunables/Auto mode")
 
 
 class TestCodeVersion:

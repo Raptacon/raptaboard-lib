@@ -2,7 +2,7 @@
 Runs the motors of a checklist's ``run`` steps, and keeps everything else off them.
 
 You don't need this file to write a checklist: :meth:`Checklist.run` describes
-a step, and :class:`~raptaboardlib.checkout.Checkout` uses this. A page's
+a step, and :class:`~raptaboardlib.raptaboard.Raptaboard` uses this. A page's
 controls (``page_controls.py``) share its :class:`Owner`.
 
 WPILib gives each subsystem one command at a time. While a ``run`` step is up,
@@ -22,14 +22,11 @@ import wpilib
 
 from raptaboardlib.checklists import ChecklistError, Step
 from raptaboardlib.controls import ControllerButton, on_controller
+from raptaboardlib.failures import strict
 from raptaboardlib.open_step import Hands
 
 LOOPS_WITHOUT_WORD = 3
 """If nobody calls :meth:`Owner.move` any more, the motors stop after this many of the scheduler's loops."""
-
-
-before_a_step: list[Callable[[], None]] = []
-"""Called every loop that a ``run`` step is up, before it takes its subsystems: a page's controls give way to it."""
 
 
 def may_run() -> bool:
@@ -70,6 +67,7 @@ class Owner(commands2.Command):
 
     Attributes:
         lost: Something other than this file ended it, such as a "cancel all" button.
+        failed: The error that stopped the last command, on a robot. Empty if it ran as it should.
     """
 
     def __init__(self, name: str) -> None:
@@ -82,6 +80,7 @@ class Owner(commands2.Command):
         self._over: commands2.Command | None = None
         self._letting_go = False
         self.lost = False
+        self.failed = ""
 
     def add(self, *commands: commands2.Command, also_own: Iterable[commands2.Subsystem] = ()) -> None:
         """Take commands in, to run with :meth:`move`. From here they only run in this one.
@@ -132,6 +131,17 @@ class Owner(commands2.Command):
         self.lost = False
 
     def execute(self) -> None:
+        try:
+            self._execute()
+        except Exception as error:
+            if strict():
+                raise
+            # It must not stop the robot's code. Its motors stop, and it isn't started again until the button is let go.
+            logging.exception("%s: a command failed", self.get_name())
+            self.failed, self._over = f"{type(error).__name__}: {error}", self._running or self._told
+            self._stop(interrupted=True)
+
+    def _execute(self) -> None:
         wanted = self._told if self._loops_left > 0 else self._idle
         self._loops_left = max(0, self._loops_left - 1)
         if wanted is not self._over:
@@ -141,7 +151,7 @@ class Owner(commands2.Command):
         if wanted is None or wanted is self._over:
             return
         if self._running is None:
-            self._running = wanted
+            self._running, self.failed = wanted, ""
             wanted.initialize()
         wanted.execute()
         if wanted.is_finished():
@@ -155,8 +165,15 @@ class Owner(commands2.Command):
 
     def _stop(self, *, interrupted: bool) -> None:
         running, self._running = self._running, None
-        if running is not None:
+        if running is None:
+            return
+        try:
             running.end(interrupted)
+        except Exception as error:
+            if strict():
+                raise
+            logging.exception("%s: a command failed while ending", self.get_name())
+            self.failed = f"{type(error).__name__}: {error}"
 
 
 class Others:
@@ -219,9 +236,14 @@ def in_the_way(owner: Owner) -> str:
 
 
 class Motors:
-    """Every ``run`` step's owner, and which one is up."""
+    """Every ``run`` step's owner, and which one is up.
 
-    def __init__(self) -> None:
+    Args:
+        give_way: Called every loop that a step is up, before it takes its subsystems: a page's controls let go.
+    """
+
+    def __init__(self, give_way: Callable[[], None] = lambda: None) -> None:
+        self._give_way = give_way
         self._owners: dict[int, Owner] = {}
         self._up: Owner | None = None
         self._others = Others("a checklist's step")
@@ -265,8 +287,7 @@ class Motors:
             self.release()
             self._up = owner
             self._others.watch(True)
-        for give_way in before_a_step:
-            give_way()
+        self._give_way()
         button = step.moves.button
         first = to_do_first(button)
         if not may_run():
@@ -279,7 +300,7 @@ class Motors:
                 return Hands(blocked=in_the_way(owner))
         if first:
             return Hands(blocked=first)
-        return Hands(pressed=button.pressed(), stopped=lost, also=tuple(self._others.names))
+        return Hands(button.pressed(), stopped=lost, also=tuple(self._others.names), failed=owner.failed)
 
     def follow(self, step: Step | None, moving: bool) -> None:
         """Do what the run decided. Call this every loop, after :meth:`OpenStep.update`.

@@ -8,7 +8,7 @@ Java and C++ have only their build so far, so there's nothing to install for the
 
 - [Install it](https://tuffinmuffin.github.io/raptaboard/guide/robot-library.html#install-it) and
   [write a first checklist](https://tuffinmuffin.github.io/raptaboard/guide/writing-checklists.html), in raptaboard's book.
-- [The API](api.md): the same robot in all three languages. A proposal, not finished code.
+- [The API](api.md): the same robot in all three languages. Written in Python, a proposal for Java and C++.
 - [The plan](plan.md): what gets built, in which order, and how it's tested and published.
 - [Java reference](java/index.html): what the Java library has so far, made from its source.
 

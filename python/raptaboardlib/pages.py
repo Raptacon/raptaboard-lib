@@ -2,7 +2,7 @@
 Pages: a dashboard tab, and its Stream Deck keys, made by code.
 
 :meth:`Page.row` places widgets left to right, and the next row goes below.
-With :meth:`Page.publish` it's one of the tabs raptaboard's "Robot pages"
+``rb.add(page)`` (:class:`~raptaboardlib.raptaboard.Raptaboard`) makes it one of the tabs raptaboard's "Robot pages"
 checkbox shows, and :meth:`Page.save` writes a layout file for raptaboard to open.
 
 Example:
@@ -21,25 +21,22 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import ntcore
-
 from raptaboardlib.catalog import DECKS, PageError
+from raptaboardlib.controls import BUTTONS, STICKS, in_use, place_of, port_of
 from raptaboardlib.widgets import Widget
 
 if TYPE_CHECKING:
     from commands2 import Command, Subsystem
+    from wpilib import Gamepad
 
     from raptaboardlib.controls import ControllerButton
-    from raptaboardlib.page_controls import Controls, PageMotors
+    from raptaboardlib.page_controls import Controls
 
 CELL = 128.0
 """One grid cell in a layout file, pixels."""
 
 FORMAT = 2
 """The version of what's published under ``/raptaboard/``, for dashboards to check."""
-
-_published: list["Page"] = []
-"""Every published page. A topic goes away with its page, so none is dropped while robot code runs."""
 
 Placed = tuple[Widget, tuple[float, float]]
 """A widget and the (column, row) of its top left corner."""
@@ -78,18 +75,6 @@ def _arrange(keys: list[Widget], columns: int, rows: int) -> list[Placed] | None
     return placed
 
 
-def _hint_lights() -> "PageMotors | None":
-    """What reads the hints' buttons every loop. Without commands2 there is none, and hints are shown unlit.
-
-    Called when a hint is made, as publishing may happen in a subsystem's periodic, too late for a new subsystem.
-    """
-    try:
-        from raptaboardlib.page_controls import page_motors
-    except ImportError:
-        return None
-    return page_motors()
-
-
 class Page:
     """One tab on the dashboard, with its Stream Deck keys.
 
@@ -104,6 +89,7 @@ class Page:
         hints: What the robot's own buttons and sticks do, from :meth:`hint`.
         scale: How big it's drawn: a percentage such as ``75``, or ``"fit"`` to fill the window. ``None``
             for the usual size, or smaller if it doesn't fit.
+        published: Whether the page is on the dashboard now.
     """
 
     def __init__(self, id: str, title: str) -> None:
@@ -113,6 +99,7 @@ class Page:
             raise PageError("A page needs a title.")
         self.id = id
         self.title = title
+        self.published = False
         self.placed: list[Placed] = []
         self.decks: dict[str, list[Placed]] = {}
         self.controls: Controls | None = None
@@ -120,10 +107,6 @@ class Page:
         self._hint_lights: dict[int, Callable[[], bool]] = {}
         """Reads whether a hint's button is in use, by the hint's place in ``hints``."""
         self.scale: int | str | None = None
-        self._show: ntcore.StringPublisher | None = None
-        self._topic: ntcore.StringPublisher | None = None
-        self._nt = ntcore.NetworkTableInstance.get_default()
-        self._format: ntcore.IntegerPublisher | None = None
 
     def _place(self, widget: Widget, at: tuple[float, float]) -> None:
         for other, other_at in self.placed:
@@ -201,10 +184,10 @@ class Page:
     def hint(
         self,
         title: str,
-        button: str,
+        button: "Gamepad.Button | Gamepad.Axis",
         *,
-        controller: int | str = 0,
-        port: int | None = None,
+        controller: Any,
+        name: str = "",
         how: str = "",
         label: str = "",
     ) -> None:
@@ -215,15 +198,15 @@ class Page:
         hint is right, so change both together. For a button that this page runs, use :meth:`control`.
 
         The picture lights up while the button is down, or the stick or trigger is moved, so a person can
-        see they have the right one. That needs the controller's number, and the robot's command
-        scheduler running, as in a ``TimedCommandRobot``. It only reads the controller.
+        see they have the right one. It only reads the controller.
 
         Args:
             title: What it does, in a few words, such as ``"Run the intake"``.
-            button: Its place: one of :data:`~raptaboardlib.controls.BUTTONS`, such as ``"face_down"`` for
-                A on an Xbox controller, or of :data:`~raptaboardlib.controls.STICKS`.
-            controller: Its number in the Driver Station, or what people call it, such as ``"driver"``.
-            port: Its number too, when `controller` is a name. Without it the picture doesn't light up.
+            button: The button, such as ``Gamepad.Button.FACE_DOWN`` for A on an Xbox controller. For a stick
+                or trigger, one of its axes, such as ``Gamepad.Axis.LEFT_Y``.
+            controller: Its number in the Driver Station, or the WPILib object your code has for it. ``None`` if
+                only its name is known: the picture doesn't light up then.
+            name: What people call the controller, such as ``"driver"``. Left out, it's called by its number.
             how: What the person does with it. Match how your code binds it (in brackets):
 
                 - ``"press"``: tap it once and something happens once, such as "Next test" or "Zero the
@@ -239,41 +222,32 @@ class Page:
             PageError: If something here can't be shown.
 
         Example:
+            >>> from wpilib import Gamepad
             >>> page = Page("intake", "Intake")
-            >>> page.hint("Run the intake", "face_right", controller="mechanisms", port=1, how="hold")
-            >>> page.hint("Drive", "left_stick_move", controller=0)
+            >>> page.hint("Run the intake", Gamepad.Button.FACE_RIGHT, controller=1, name="mechanisms", how="hold")
+            >>> page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=0)
             >>> [hint["control"] for hint in page.hints]
             ['hold', 'move']
         """
-        # Here, not at the top: pages alone don't need wpilib.
-        from raptaboardlib.controls import BUTTONS, STICKS, check_port, in_use
-
-        where = f"{self.title}, hint {title!r}"
-        places = BUTTONS | STICKS
         if not title.strip():
             raise PageError(f"{self.title}: a hint needs a title.")
-        if button not in places:
-            raise PageError(f"{where}: there is no button {button!r}. Use one of {', '.join(places)}.")
-        usual = "press" if button in BUTTONS else "move" if button.endswith("_move") else "hold"
+        where = f"{self.title}, hint {title!r}"
+        try:
+            place = place_of(button, axes=True)
+            port = None if controller is None else port_of(controller)
+        except ValueError as error:
+            raise PageError(f"{where}: {error}") from error
+        usual = "press" if place in BUTTONS else "move" if place.endswith("_move") else "hold"
         if (how or usual) not in ("press", "hold", "toggle", "move"):
             raise PageError(f"{where}: how is press, hold, toggle or move, not {how!r}.")
-        which: dict[str, Any] = {"button": button, "label": label.strip() or places[button]}
-        if isinstance(controller, str):
-            if not controller.strip():
-                raise PageError(f"{where}: give the controller's number or its name.")
-            which["name"] = controller.strip()
-        elif port is not None:
-            raise PageError(f"{where}: give the number once, as controller or as port.")
-        else:
-            port = controller
+        which: dict[str, Any] = {"button": place, "label": label.strip() or (BUTTONS | STICKS)[place]}
+        if name.strip():
+            which["name"] = name.strip()
+        elif port is None:
+            raise PageError(f"{where}: give the controller's number or its name.")
         if port is not None:
-            try:
-                check_port(port)
-            except ValueError as error:
-                raise PageError(f"{where}: {error}") from error
             which["port"] = port
-            self._hint_lights[len(self.hints)] = in_use(port, button)
-            _hint_lights()
+            self._hint_lights[len(self.hints)] = in_use(port, place)
         self.hints.append({"title": title.strip(), "hint": True, "control": how or usual, "controller": which})
 
     def control(
@@ -302,8 +276,8 @@ class Page:
         commands and normal buttons do nothing. One control runs at a time. A checklist's
         ``run`` step comes first, and the page's controls wait until it's done.
 
-        The robot's command scheduler has to be running, as in a ``TimedCommandRobot``.
-        Nothing else has to be called every loop.
+        The robot's command scheduler has to be running, as in a ``TimedCommandRobot``, and
+        ``rb.update()`` called every loop.
 
         Args:
             title: What it does, in a few words, such as ``"Spin at the setpoint"``.
@@ -316,15 +290,15 @@ class Page:
                 drivetrain, so the sticks don't drive.
 
         Raises:
-            PageError: If something here can't work, or the page is published already.
+            PageError: If something here can't work, or the page is added already.
 
         Example:
             .. code-block:: python
 
-                a = controller_button(0, "face_down")
+                a = controller_button(0, Gamepad.Button.FACE_DOWN)
                 page.row(slider("/Tunables/Flywheel/setpoint", 0, 6000), gauge(RPM, 0, 6000))
                 page.control("Spin at the setpoint", shooter.follow_setpoint(), button=a, limit_s=60)
-                page.publish()
+                rb.add(page)
         """
         self._get_controls().add(title, command, button, limit_s, toggle, tuple(also_own))
 
@@ -337,13 +311,13 @@ class Page:
             command: What to run. Make it for this page only.
 
         Raises:
-            PageError: If the page has one, is published already, or `command` is used elsewhere.
+            PageError: If the page has one, is added already, or `command` is used elsewhere.
         """
         self._get_controls().set_idle(command)
 
     def _get_controls(self) -> "Controls":
         if self.published:
-            raise PageError(f"{self.title}: add its controls before publishing it.")
+            raise PageError(f"{self.title}: add its controls before adding it to the dashboard.")
         if self.controls is None:
             # Here, not at the top: a team without commands2 can still have pages with no controls.
             from raptaboardlib.page_controls import Controls
@@ -375,105 +349,10 @@ class Page:
             page["controls"] = [*controls, *self.hints]
         return page
 
-    @property
-    def published(self) -> bool:
-        """Whether the page is on the dashboard now."""
-        return self._topic is not None
-
-    def publish(self, instance: ntcore.NetworkTableInstance | None = None) -> None:
-        """Make the page one of raptaboard's Robot pages (from version 0.8.1). :meth:`show` opens it too.
-
-        Call it once, from ``robot.py``'s ``__init__``. After changing the
-        page, call it again: a dashboard that has it open shows the new one.
-        For a page that's only wanted at times, see :meth:`withdraw`.
-
-        Args:
-            instance: The NetworkTables to use the first time. Left out, the robot's.
-
-        Raises:
-            PageError: If the page has no widgets.
-
-        Example:
-            .. code-block:: python
-
-                # in robot.py's __init__
-                flywheel_page().publish()
-        """
-        if not self.placed:
-            raise PageError(f"{self.title}: add a widget before publishing the page.")
-        if self._topic is None:
-            nt = instance or ntcore.NetworkTableInstance.get_default()
-            self._format = nt.get_integer_topic("/raptaboard/Format").publish()
-            self._format.set(FORMAT)
-            self._topic = nt.get_string_topic(f"/raptaboard/Pages/{self.id}").publish_ex("json", {})
-            _published.append(self)
-            if self.controls is not None:
-                self.controls.start(nt)
-            self._nt = nt
-        if self._hint_lights and (lights := _hint_lights()) is not None:
-            lights.add_hints(self, self._nt)
-        self._topic.set(json.dumps(self.to_dict(), ensure_ascii=False, allow_nan=False))
-
-    def show(self, instance: ntcore.NetworkTableInstance | None = None) -> None:
-        """Open the page in raptaboard, such as when its test is picked. Publishes it if it isn't yet.
-
-        It opens at once, unless someone is in the middle of something there or has turned
-        off "Robot code can switch tabs". Call it once each time, not every loop: people
-        can look at another tab afterwards. :meth:`withdraw` takes them back to the tab
-        they were on.
-
-        It uses the topic Elastic's library picks tabs with, so
-        ``elasticlib.select_tab("Flywheel")`` opens a page by its title too.
-
-        Args:
-            instance: The NetworkTables to use the first time. Left out, the robot's.
-
-        Raises:
-            PageError: If the page has no widgets.
-
-        Example:
-            .. code-block:: python
-
-                # in robot.py, when Utility mode starts
-                self.wheel_page.show()
-        """
-        if self._topic is None:
-            self.publish(instance)
-        if self._show is None:
-            nt = instance or ntcore.NetworkTableInstance.get_default()
-            # Asking for the same page twice counts twice.
-            every = ntcore.PubSubOptions(send_all=True, keep_duplicates=True)
-            self._show = nt.get_string_topic("/Elastic/SelectedTab").publish(every)
-        # By its topic, as a tab in someone's layout can have the page's title.
-        self._show.set(f"/raptaboard/Pages/{self.id}")
-
     def hints_in_use(self) -> list[int]:
         """The hints whose button is down, or stick or trigger moved, as places in :meth:`to_dict`'s controls."""
         first = 0 if self.controls is None else len(self.controls.all)
         return [first + place for place, used in self._hint_lights.items() if used()]
-
-    def withdraw(self) -> None:
-        """Take the page off the dashboard, such as when its test ends.
-
-        It goes at once, also for someone looking at it or with its keys on
-        the Stream Deck. :meth:`publish` brings it back. Does nothing if it
-        isn't published.
-
-        Example:
-            .. code-block:: python
-
-                # in a test's command
-                def initialize(self) -> None:
-                    self.page.publish()
-
-                def end(self, interrupted: bool) -> None:
-                    self.page.withdraw()
-        """
-        if self._topic is None:
-            return
-        self._topic.close()
-        self._topic = None
-        _published.remove(self)
 
     def save(self, path: str | Path) -> None:
         """Write the page as a layout file. An existing file is replaced.
@@ -506,7 +385,7 @@ class Page:
             .. code-block:: python
 
                 page = Page.from_file(Path(__file__).parent / "pages" / "flywheel.json", "flywheel")
-                page.publish()
+                rb.add(page)
         """
         try:
             layout = json.loads(Path(path).read_text(encoding="utf-8"))

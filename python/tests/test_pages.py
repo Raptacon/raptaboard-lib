@@ -15,6 +15,7 @@ from raptaboardlib import (
     Layout,
     Page,
     PageError,
+    Raptaboard,
     camera,
     choices,
     command,
@@ -291,13 +292,11 @@ class TestFiles:
         page.row(label("New"))
         assert places(page)["New"] == (0, 3)
 
-    def test_publishing_and_changing_a_page(self):
-        nt = ntcore.NetworkTableInstance.create()
-        nt.start_local()
-        page = self.page()
+    def test_publishing_and_changing_a_page(self, nt):
+        page, rb = self.page(), Raptaboard(instance=nt)
         with pytest.raises(PageError, match="add a widget"):
-            Page("empty", "Empty").publish(nt)
-        page.publish(nt)
+            rb.add(Page("empty", "Empty"))
+        rb.add(page)
         topic = nt.get_string_topic("/raptaboard/Pages/flywheel")
         shown = topic.subscribe("")
         assert topic.get_type_string() == "json"
@@ -306,40 +305,38 @@ class TestFiles:
         assert (first["id"], first["title"], first["tab"]) == ("flywheel", "Flywheel", page.tabs()[0])
         assert [deck["deck"]["model"] for deck in first["decks"]] == list(page.decks)
         page.row(label("New"))
-        page.publish()
+        rb.add(page)
         assert "New" in [w["title"] for w in json.loads(shown.get())["tab"]["grid_layout"]["containers"]]
 
-    def test_a_page_can_be_taken_back_and_published_again(self):
-        nt = ntcore.NetworkTableInstance.create()
-        nt.start_local()
-        page = self.page()
-        page.withdraw()  # not published yet: nothing to do
-        page.publish(nt)
+    def test_a_page_can_be_taken_back_and_published_again(self, nt):
+        page, rb = self.page(), Raptaboard(instance=nt)
+        rb.remove(page)  # not there yet: nothing to do
+        rb.add(page)
         topic = nt.get_string_topic("/raptaboard/Pages/flywheel")
         assert topic.exists()
-        page.withdraw()
-        page.withdraw()
+        rb.remove(page)
+        rb.remove(page)
         assert not topic.exists()
-        page.publish(nt)
+        rb.add(page)
         assert topic.exists()
 
-    def test_showing_a_page(self):
-        nt = ntcore.NetworkTableInstance.create()
-        nt.start_local()
-        page = self.page()
+    def test_showing_a_page(self, nt):
+        page, rb = self.page(), Raptaboard(instance=nt)
         asked = nt.get_string_topic("/Elastic/SelectedTab").subscribe(
             "", ntcore.PubSubOptions(send_all=True, keep_duplicates=True, poll_storage=10)
         )
-        page.show(nt)  # publishes it too
+        with pytest.raises(PageError, match="add the page before"):
+            rb.select_tab(page)
+        rb.add(page)
         assert page.published
-        page.show()
+        rb.select_tab(page)
+        rb.select_tab(page)
         assert [value.value for value in asked.read_queue()] == ["/raptaboard/Pages/flywheel"] * 2, "each time counts"
-        page.withdraw()
+        rb.remove(page)
         assert not page.published
-        page.show(nt)
-        assert page.published
-        assert asked.get() == "/raptaboard/Pages/flywheel"
-        page.withdraw()
+        rb.select_tab("Climb")
+        rb.select_tab(2)
+        assert [value.value for value in asked.read_queue()] == ["Climb", "2"]
 
     def test_two_pages_cant_share_a_title(self):
         with pytest.raises(PageError, match="title 'A'"):

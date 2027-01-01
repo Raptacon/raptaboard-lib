@@ -17,6 +17,7 @@ from raptaboardlib import (
     Checklist,
     ChecklistError,
     Page,
+    Raptaboard,
     beam_break,
     graph,
     light,
@@ -27,7 +28,6 @@ from raptaboardlib import (
     within,
 )
 from raptaboardlib.checklists import SKIP_REASONS
-from raptaboardlib.checkout import Checkout
 from raptaboardlib.code_version import code_version
 from raptaboardlib.open_step import OpenStep
 
@@ -307,7 +307,12 @@ class TestChecks:
         bench.wait(3.1)
         assert bench.found == (False, "Took longer than 3 s")
 
-    def test_a_check_with_a_mistake_fails_the_step_not_the_robot(self):
+    def test_a_check_that_fails_stops_tests(self):
+        with pytest.raises(ZeroDivisionError) as caught:
+            Bench(one("watch", seen(lambda: 1 / 0)))
+        assert "the check of the step" in caught.value.__notes__[0]
+
+    def test_a_check_that_fails_fails_the_step_not_the_robot(self, on_a_robot):
         bench = Bench(one("watch", seen(lambda: 1 / 0)))
         passed, reason = bench.found
         assert not passed and "division by zero" in reason
@@ -425,21 +430,11 @@ def nested():
     return after
 
 
-@pytest.fixture
-def nt():
-    """NetworkTables of its own, with nothing on the network."""
-    instance = ntcore.NetworkTableInstance.create()
-    instance.start_local()
-    yield instance
-    instance.stop_local()
-    ntcore.NetworkTableInstance.destroy(instance)
-
-
 class Dashboard:
     """Keeps the run and reads the robot's answers, as raptaboard does."""
 
-    def __init__(self, nt, checkout, sends="json"):
-        self.checkout = checkout
+    def __init__(self, nt, rb, sends="json"):
+        self.rb = rb
         self.nt = nt
         self.sends = nt.get_string_topic("/raptaboard/Checklists/Run").publish_ex(
             sends, {}, ntcore.PubSubOptions(send_all=True)
@@ -453,7 +448,7 @@ class Dashboard:
         """Change the run, and give what the robot then says about its step."""
         self.run |= changes
         self.sends.set(json.dumps(self.run))
-        self.checkout.periodic()
+        self.rb.update()
         return self.read("Checklists/Step")
 
     def open(self, step, path=("after",), **more):
@@ -466,17 +461,17 @@ class TestOnNetworkTables:
     def start(self, nt, sends="json"):
         self.now = 0.0
         self.beam = Sensor(False)
-        checkout = Checkout(instance=nt, clock=lambda: self.now, code="main @ 4a40603")
+        rb = Raptaboard(instance=nt, clock=lambda: self.now, code="main @ 4a40603")
         after = nested()
         after.watch("beam", "Beam", beam_break(self.beam), ask="Broken?")
-        checkout.add(after)
-        checkout.periodic()
-        return Dashboard(nt, checkout, sends)
+        rb.add(after)
+        rb.update()
+        return Dashboard(nt, rb, sends)
 
     def wait(self, dashboard, seconds):
         for _ in range(round(seconds / 0.02)):
             self.now += 0.02
-            dashboard.checkout.periodic()
+            dashboard.rb.update()
 
     @pytest.mark.parametrize("sends", ["json", "string"])
     def test_a_step(self, nt, sends):
@@ -485,7 +480,7 @@ class TestOnNetworkTables:
         # Pages and menus publish the version too, and must agree.
         page = Page("bench", "Bench")
         page.row(light("/Bench/beam"))
-        page.publish(nt)
+        dashboard.rb.add(page)
         assert nt.get_integer_topic("/raptaboard/Format").subscribe(0).get() == 2
         assert dashboard.read("Checklists/Lists/after")["code"] == "main @ 4a40603"
         assert dashboard.read("Checklists/Lists/hood")["title"] == "Hood"
@@ -513,18 +508,18 @@ class TestOnNetworkTables:
 
     def test_the_robot_comes_on_in_the_middle_of_a_run(self, nt):
         """raptaboard's run is there already, and the step starts as soon as robot code does."""
-        before = Dashboard(nt, Checkout(instance=nt))
+        before = Dashboard(nt, Raptaboard(instance=nt))
         before.open("beam", results=[{"step": "look", "result": "pass"}])
         again = self.start(nt)
-        assert again.checkout.run["results"] == [{"step": "look", "result": "pass"}]
+        assert again.rb.run["results"] == [{"step": "look", "result": "pass"}]
         assert again.read("Checklists/Step")["message"] == "Block the beam"
 
     def test_raptaboard_closing_ends_the_step(self, nt):
         dashboard = self.start(nt)
         dashboard.open("beam")
         dashboard.sends.close()
-        dashboard.checkout.periodic()
-        assert (dashboard.checkout.run, dashboard.read("Checklists/Step")) == ({}, {})
+        dashboard.rb.update()
+        assert (dashboard.rb.run, dashboard.read("Checklists/Step")) == ({}, {})
 
     @pytest.mark.parametrize(
         "where", [{"step": "gone"}, {"path": ["gone"]}, {"path": []}, {"path": 3}, {"step": "look"}, {"step": None}]
@@ -539,26 +534,26 @@ class TestOnNetworkTables:
 
     def test_which_code_and_version_a_list_is(self, nt):
         """The commit is found without being asked for; the version is the team's own."""
-        checkout = Checkout(instance=nt)
+        rb = Raptaboard(instance=nt)
         look = Checklist("look", "Look", version=" 3 ")
         look.confirm("bumpers", "Bumpers")
-        checkout.add(look)
+        rb.add(look)
         shown = json.loads(nt.get_string_topic("/raptaboard/Checklists/Lists/look").subscribe("null").get())
         found = code_version()
         assert (shown["version"], shown.get("code")) == ("3", found.text if found else None)
         with pytest.raises(ChecklistError, match="version is text"):
             Checklist("look", "Look", version=3)
 
-    def test_what_a_check_reads_is_shown_on_its_step(self, nt):
+    def test_what_a_check_reads_is_shown_on_its_step(self, nt, on_a_robot):
         beam, turns = Sensor(True), Sensor(1.5)
         checklist = Checklist("arm", "Arm")
         checklist.watch("beam", "Beam", beam_break(beam))
         checklist.watch("turn", "Turn", moved(turns, at_least=1, unit="turns"))
         checklist.watch("odd", "Odd", moved(lambda: 1 / 0, at_least=1))
         self.now = 0.0
-        checkout = Checkout(instance=nt, clock=lambda: self.now)
-        checkout.add(checklist)
-        dashboard = Dashboard(nt, checkout)
+        rb = Raptaboard(instance=nt, clock=lambda: self.now)
+        rb.add(checklist)
+        dashboard = Dashboard(nt, rb)
         steps = dashboard.read("Checklists/Lists/arm")["steps"]
         light, number = (step["widgets"][0]["properties"]["topic"] for step in steps[:2])
         assert (light, number) == (
@@ -571,18 +566,19 @@ class TestOnNetworkTables:
         # Stuck on: it failed, and the light still follows the sensor.
         assert dashboard.read("Checklists/Step")["passed"] is False
         beam.value = False
-        checkout.periodic()
+        rb.update()
         assert not shown.get()
         assert not nt.get_topic(number).exists(), "only the step it's at"
         dashboard.open("turn", ["arm"])
         moved_so_far = nt.get_double_topic(number).subscribe(-1.0)
         assert moved_so_far.get() == 0.0, "from where the step began, not the encoder's own zero"
         turns.value = 0.75
-        checkout.periodic()
+        rb.update()
         assert moved_so_far.get() == 0.75
         # A sensor that can't be read fails its step, and the robot goes on.
         says = dashboard.open("odd", ["arm"])
-        assert says["passed"] is False and "mistake" in says["reason"]
+        assert says["passed"] is False and "failed" in says["reason"]
+        assert on_a_robot() == ['Step "Odd" failed: The check failed: ZeroDivisionError: division by zero']
 
     @pytest.mark.parametrize(
         "text", ["", "hello", "[]", "{}", "3", '{"open": true}', '{"open": "yes", "step": "beam"}']
@@ -591,25 +587,25 @@ class TestOnNetworkTables:
         dashboard = self.start(nt)
         dashboard.open("beam")
         dashboard.sends.set(text)
-        dashboard.checkout.periodic()
+        dashboard.rb.update()
         assert dashboard.read("Checklists/Step").get("phase") in (None, "blocked")
 
     def test_offering_a_list(self, nt):
         dashboard = self.start(nt)
         with pytest.raises(ChecklistError, match="Add the checklist"):
-            dashboard.checkout.offer(nested())
-        after = dashboard.checkout._lists["after"]
+            dashboard.rb.offer(nested())
+        after = dashboard.rb._checkout._lists["after"]
         offered = nt.get_string_topic("/raptaboard/Checklists/Offer").subscribe("?")
         assert offered.get() == ""
-        dashboard.checkout.offer(after)
+        dashboard.rb.offer(after)
         assert offered.get() == "after"
         dashboard.open("beam")
         assert offered.get() == ""
         # Not while a run is going on. Once it's over, yes.
-        dashboard.checkout.offer(after)
+        dashboard.rb.offer(after)
         assert offered.get() == ""
         dashboard.send(open=False, result="pass")
-        dashboard.checkout.offer(after)
+        dashboard.rb.offer(after)
         assert offered.get() == "after"
 
     def test_a_steps_page_is_published_with_the_list(self, nt):
@@ -623,13 +619,11 @@ class TestOnNetworkTables:
         outer = Checklist("arm-list", "Arm", page=arm)
         outer.confirm("turn", "Turn it")
         outer.sublist(inner)
-        dashboard.checkout.add(outer)
+        dashboard.rb.add(outer)
         assert dashboard.read("Checklists/Lists/arm-list")["page"] == "arm"
         assert "page" not in dashboard.read("Checklists/Lists/arm-list")["steps"][0]
         assert [step["page"] for step in dashboard.read("Checklists/Lists/motor-list")["steps"]] == ["motor", "arm"]
         assert [dashboard.read(f"Pages/{id}")["title"] for id in ("arm", "motor")] == ["Arm", "Arm motor"]
-        arm.withdraw()
-        motor.withdraw()
 
     def test_a_steps_page_with_a_mistake(self):
         checklist = Checklist("arm", "Arm", page=Page("arm", "Arm"))
@@ -646,4 +640,4 @@ class TestOnNetworkTables:
     def test_two_lists_with_one_id(self, nt):
         dashboard = self.start(nt)
         with pytest.raises(ChecklistError, match="already another"):
-            dashboard.checkout.add(nested())
+            dashboard.rb.add(nested())

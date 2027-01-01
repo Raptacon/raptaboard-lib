@@ -7,7 +7,7 @@ retries. That way a checklist goes on while the robot is off, such as to read
 the battery's voltage. For the step that's open, :class:`OpenStep` runs its
 check or its motors, and says how it went.
 
-It knows nothing about WPILib or NetworkTables. Time comes in as an argument,
+It knows nothing about NetworkTables or commands. Time comes in as an argument,
 so tests can make a minute pass at once.
 """
 
@@ -17,6 +17,7 @@ from typing import Any
 
 from raptaboardlib.checklists import Step
 from raptaboardlib.checks import Ask, Found, Look, Watching
+from raptaboardlib.failures import strict
 
 
 @dataclass(frozen=True)
@@ -28,12 +29,14 @@ class Hands:
         blocked: Why its motors can't run now. Empty when they can.
         stopped: Something else ended its command since the last loop.
         also: Other commands that started while its motors ran.
+        failed: The error its command stopped with. Empty if there's none.
     """
 
     pressed: bool = False
     blocked: str = ""
     stopped: bool = False
     also: tuple[str, ...] = ()
+    failed: str = ""
 
 
 class OpenStep:
@@ -48,6 +51,7 @@ class OpenStep:
             step has ``blocked``, ``ready`` and ``running`` instead of ``waiting``.
         message: What the operator should do now.
         found: How it went, once it's ``done``.
+        error: What the robot's own check or command failed with, if that decided it.
     """
 
     def __init__(self, step: Step, now: float) -> None:
@@ -55,6 +59,7 @@ class OpenStep:
         self.phase = "waiting"
         self.message = ""
         self.found: Found | None = None
+        self.error = ""
         self._waited, self._looked = 0.0, now
         self._answered = False
         self._watching: Watching | None = None
@@ -67,7 +72,6 @@ class OpenStep:
         if step.moves is not None:
             self.phase = "blocked"
         elif step.check is not None:
-            self._watching = step.check(Look(now))
             self._ask_check(None)
 
     @property
@@ -133,6 +137,9 @@ class OpenStep:
         moves = self.step.moves
         assert moves is not None
         button, press = moves.button.name, "Press" if moves.toggle else "Hold"
+        if hands.failed and self.moving:
+            self._broke(f"The command failed: {hands.failed}")
+            return
         if hands.blocked or hands.stopped:
             if self.moving and self._seen is not None:
                 self._decide(self._seen)
@@ -192,7 +199,6 @@ class OpenStep:
     def _start_check(self, now: float) -> None:
         self._check_says, self._seen = "", None
         if self.step.check is not None:
-            self._watching = self.step.check(Look(now))
             self._look_while_running(None)
 
     def _check_while_running(self, now: float) -> None:
@@ -216,18 +222,25 @@ class OpenStep:
 
     def _ask_check(self, look: Look | None) -> None:
         """One loop of the check: from its start when there's no look yet."""
-        watching = self._watching
-        assert watching is not None
         try:
-            said = next(watching) if look is None else watching.send(look)
+            if look is None:
+                assert self.step.check is not None
+                self._watching = self.step.check(Look(self._looked))
+                said = next(self._watching)
+            else:
+                assert self._watching is not None
+                said = self._watching.send(look)
         except StopIteration as done:
             self._watching = None
             self._found(done.value)
             return
         except Exception as error:
-            # A mistake in a check must not stop the robot's code.
+            if strict():
+                error.add_note(f"This was the check of the step {self.step.title!r} ({self.step.id}).")
+                raise
+            # It must not stop the robot's code.
             logging.exception("The check of step %r failed to run", self.step.id)
-            self._found(Found(False, reason=f"The check has a mistake: {error}"))
+            self._broke(f"The check failed: {type(error).__name__}: {error}")
             return
         if not isinstance(said, Ask):
             self.phase, self.message = "waiting", said
@@ -244,6 +257,10 @@ class OpenStep:
             self._watching, self._seen = None, found
             return
         self._decide(found)
+
+    def _broke(self, error: str) -> None:
+        self.error = error
+        self._decide(Found(False, reason=error))
 
     def _decide(self, found: Found) -> None:
         self._watching, self.found = None, found

@@ -2,34 +2,22 @@
 Runs the motors of a page's controls (:meth:`Page.control`), and keeps everything else off them.
 
 You don't need this file to make a page, and using it is a choice: a page can also just say what
-your own buttons do (:meth:`Page.hint`), which runs nothing. It works by itself once a page with
-controls is published and the command scheduler runs: :class:`PageMotors` is a
-subsystem, so the scheduler calls it every loop.
-
-A button only counts for the page that's open. raptaboard says which that is on
-``/raptaboard/OpenPage``, and the robot decides the rest, and says it on
-``/raptaboard/PageControls``. Holding the button goes through the Driver Station,
-never the dashboard. When raptaboard closes, no page is open and the motors stop.
-
-It also says which of the open page's hints have their button down, so raptaboard can light them.
-That's only reading: it owns nothing and works in any mode.
+your own buttons do (:meth:`Page.hint`), which runs nothing. :class:`~raptaboardlib.open_page.OpenPage`
+calls :class:`PageMotors` every loop, with the page that's open in raptaboard.
 """
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import commands2
-import ntcore
-import wpilib
 
 from raptaboardlib.catalog import PageError
 from raptaboardlib.controls import ControllerButton
+from raptaboardlib.failures import Failures
 from raptaboardlib.motors import (
     LOOPS_WITHOUT_WORD,
     Others,
     Owner,
-    before_a_step,
     in_the_way,
     may_run,
     to_do_first,
@@ -38,12 +26,6 @@ from raptaboardlib.motors import (
 
 if TYPE_CHECKING:
     from raptaboardlib.pages import Page
-
-OPEN_PAGE = "/raptaboard/OpenPage"
-"""The dashboard's topic for the id of the page it shows. Empty for none."""
-
-STATE = "/raptaboard/PageControls"
-"""The robot's topic for what the open page's controls do."""
 
 LONGEST_S = 600.0
 """The longest ``limit_s``, seconds."""
@@ -83,8 +65,6 @@ class Controls:
         self.all: list[Control] = []
         self.owner = Owner(f"Page: {page.title}")
         self._has_idle = False
-        # Now, as publishing may happen in a subsystem's periodic, too late for a new subsystem.
-        page_motors()
 
     def add(
         self,
@@ -124,22 +104,16 @@ class Controls:
         except commands2.IllegalCommandUse as error:
             raise PageError(f"{where}: its command is used somewhere else too. Make a new one for the page.") from error
 
-    def start(self, nt: ntcore.NetworkTableInstance) -> None:
-        """The page is published: its buttons count whenever it's open."""
-        page_motors().add(self, nt)
 
+class PageMotors:
+    """Runs what the open page's buttons ask for.
 
-class PageMotors(commands2.Subsystem):
-    """Watches which page is open, and runs what its buttons ask for."""
+    Args:
+        failures: Told when a command fails on a robot.
+    """
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.set_name("PageControls")
-        self._pages: list[Controls] = []
-        self._hinted: list[Page] = []
-        self._open: ntcore.StringSubscriber | None = None
-        self._state: ntcore.StringPublisher | None = None
-        self._sent = ""
+    def __init__(self, failures: Failures) -> None:
+        self._failures = failures
         self._others = Others("a page's button")
         self._up: Controls | None = None
         self._down: set[Control] = set()
@@ -149,73 +123,44 @@ class PageMotors(commands2.Subsystem):
         self._why_stopped = ""
         self._wait = 0
 
-    def add(self, controls: Controls, nt: ntcore.NetworkTableInstance) -> None:
-        """Take in a page that was just published."""
-        self._connect(nt)
-        if controls not in self._pages:
-            self._pages.append(controls)
-
-    def add_hints(self, page: "Page", nt: ntcore.NetworkTableInstance) -> None:
-        """Take in a published page with hints to light."""
-        self._connect(nt)
-        if page not in self._hinted:
-            self._hinted.append(page)
-
-    def _connect(self, nt: ntcore.NetworkTableInstance) -> None:
-        if self._open is None:
-            self._open = nt.get_string_topic(OPEN_PAGE).subscribe("")
-            self._state = nt.get_string_topic(STATE).publish_ex("json", {})
-
     def give_way(self) -> None:
         """A checklist's step needs its motors now: stop, and wait until it's done."""
         self._wait = LOOPS_WITHOUT_WORD
-        self._release()
+        self.release()
 
-    def periodic(self) -> None:
-        """One loop. The scheduler calls it."""
-        if self._open is None:
-            return
-        # Taken back pages are dropped; publishing one again adds it again.
-        self._pages = [controls for controls in self._pages if controls.page.published]
-        self._hinted = [page for page in self._hinted if page.published]
-        self._wait = max(0, self._wait - 1)
-        now = wpilib.Timer.get_monotonic_timestamp()
-        # Once raptaboard has gone, so has its topic.
-        open_page = self._open.get() if self._open.get_topic().exists() else ""
-        controls = next((c for c in reversed(self._pages) if c.all and c.page.id == open_page), None)
-        self._show(self._look(controls, now) | self._lit(open_page))
+    def look(self, page: "Page | None", now: float) -> dict[str, Any]:
+        """Decide what runs. Call this every loop.
 
-    def _lit(self, open_page: str) -> dict[str, Any]:
-        page = next((page for page in reversed(self._hinted) if page.id == open_page), None)
-        pressed = page.hints_in_use() if page is not None else []
-        return {"page": open_page, "pressed": pressed} if pressed else {}
-
-    def _look(self, page: Controls | None, now: float) -> dict[str, Any]:
-        """Decide what runs.
+        Args:
+            page: The page that's open, or None.
+            now: The time, seconds.
 
         Returns:
             What the dashboard is told.
         """
-        if page is not self._up:
-            self._release()
-            self._up, self._down, self._why_stopped = page, set() if page is None else set(page.all), ""
-        if page is None:
+        self._wait = max(0, self._wait - 1)
+        controls = None if page is None or page.controls is None or not page.controls.all else page.controls
+        if controls is not self._up:
+            self.release()
+            self._up, self._down = controls, set() if controls is None else set(controls.all)
+            self._why_stopped = ""
+        if controls is None:
             return {}
         if self._wait:
             return self._blocked("The checklist's step has the motors now")
         if not may_run():
-            return self._blocked(to_do_first(*(control.button for control in page.all)))
-        if page.owner.lost:
+            return self._blocked(to_do_first(*(control.button for control in controls.all)))
+        if controls.owner.lost:
             self._stop("Something else stopped it")
-        if not page.owner.is_scheduled():
-            page.owner.schedule()
-            if not page.owner.is_scheduled():
-                return self._blocked(in_the_way(page.owner))
+        if not controls.owner.is_scheduled():
+            controls.owner.schedule()
+            if not controls.owner.is_scheduled():
+                return self._blocked(in_the_way(controls.owner))
             self._others.watch(True)
-        self._press(page, now)
-        page.owner.move(None if self._running is None else self._running.command)
+        self._press(controls, now)
+        controls.owner.move(None if self._running is None else self._running.command)
         self._others.look(self._running is not None)
-        return self._says(page)
+        return self._says(controls)
 
     def _press(self, page: Controls, now: float) -> None:
         there = {control for control in page.all if control.button.connected()}
@@ -227,10 +172,15 @@ class PageMotors(commands2.Subsystem):
         if running is None:
             if new:
                 self._running, self._ran_from, self._why_stopped = new[0], now, ""
+                self._failures.clear(f'{page.page.title}, "{new[0].title}"')
         elif running not in there:
             self._stop("Its controller was unplugged")
         elif running.toggle and running in new or not running.toggle and running not in pressed:
             self._stop("")
+        elif page.owner.failed:
+            about = f'{page.page.title}, "{running.title}"'
+            self._failures.tell(about, f"{about} stopped: its command failed: {page.owner.failed}")
+            self._stop(f"{running.title}: its command failed: {page.owner.failed}")
         elif page.owner.finished:
             self._stop(f"{running.title}: done")
         elif now - self._ran_from >= running.limit_s:
@@ -255,7 +205,7 @@ class PageMotors(commands2.Subsystem):
 
     def _blocked(self, why: str) -> dict[str, Any]:
         assert self._up is not None
-        self._release()
+        self.release()
         # One held through this starts nothing afterwards.
         self._down, self._why_stopped = set(self._up.all), ""
         return self._state_of("blocked", why)
@@ -267,7 +217,7 @@ class PageMotors(commands2.Subsystem):
     def _stop(self, why: str) -> None:
         self._running, self._why_stopped = None, why
 
-    def _release(self) -> None:
+    def release(self) -> None:
         """Stop, and give the subsystems back to the robot's own commands."""
         self._running = None
         self._others.watch(False)
@@ -275,29 +225,3 @@ class PageMotors(commands2.Subsystem):
             if self._up.owner.is_scheduled():
                 self._up.owner.release()
             self._up.owner.lost = False
-
-    def _show(self, state: dict[str, Any]) -> None:
-        text = json.dumps(state, ensure_ascii=False)
-        if text != self._sent and self._state is not None:
-            self._state.set(text)
-            self._sent = text
-
-
-_made: tuple[commands2.CommandScheduler, PageMotors] | None = None
-
-
-def page_motors() -> PageMotors:
-    """The scheduler's one :class:`PageMotors`. A test's new scheduler gets a new one."""
-    global _made
-    scheduler = commands2.CommandScheduler.get_instance()
-    if _made is None or _made[0] is not scheduler:
-        _made = (scheduler, PageMotors())
-    return _made[1]
-
-
-def _give_way() -> None:
-    if _made is not None and _made[0] is commands2.CommandScheduler.get_instance():
-        _made[1].give_way()
-
-
-before_a_step.append(_give_way)
