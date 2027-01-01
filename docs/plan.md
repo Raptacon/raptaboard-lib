@@ -142,11 +142,11 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - raptaboard: accept a range of formats. *Done.*
    - A tiny Java and C++ build, published and installed in a new project, to prove the Maven setup. *Works from a local folder
      (2026-12-31): new Java and C++ robots, with and without Commands v2, build and run in the simulator. Maven Central is still to try.*
-2. **Python 0.1:** the code from robot-2027 (moved, 2026-12-31), the new API, the shared tests, the examples, PyPI.
+2. **Python 0.1:** the code from robot-2027 (moved, 2026-12-31), the new API (written, 2026-12-31), the shared tests, the examples, PyPI.
    Then robot-2027 uses the package and deletes its copy.
    From the review of the move (#3):
    - Topics go under `/raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
-   - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too.
+   - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too. *Done in Python.*
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors; then motors.
 4. **C++:** the same.
@@ -154,9 +154,10 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 
 | Feature | Python | Java | C++ |
 | --- | --- | --- | --- |
-| Pages and Stream Deck keys | with robot-2027's API | | |
-| Checklists: people and sensors | with robot-2027's API | | |
-| Menus | with robot-2027's API | | |
-| Motors, from steps and pages | with robot-2027's API | | |
-| Values from functions | | | |
-| ElasticLib's notifications and choosing tabs | | | |
+| Pages and Stream Deck keys | yes | | |
+| Checklists: people and sensors | yes | | |
+| Menus | yes | | |
+| Motors, from steps and pages | yes | | |
+| Values from functions | yes | | |
+| ElasticLib's notifications and choosing tabs | yes | | |
+| Mistakes left out on a robot | yes | | |

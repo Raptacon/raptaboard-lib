@@ -27,6 +27,7 @@ from typing import Any
 
 from raptaboardlib import catalog
 from raptaboardlib.catalog import PageError
+from raptaboardlib.mistakes import or_broken
 
 _SIZES = {
     "Graph": (4, 3),
@@ -108,6 +109,7 @@ def check_topic(topic: str) -> str:
     return topic
 
 
+@or_broken
 def widget(
     kind: str,
     topic: str | None = None,
@@ -171,6 +173,7 @@ def _range(kind: str, low: float, high: float) -> None:
         raise PageError(f"{kind}: the low end ({low}) must be less than the high end ({high}).")
 
 
+@or_broken
 def label(words: str, **options: Any) -> Widget:
     """Fixed text, such as a heading or an instruction. It shows no topic.
 
@@ -181,11 +184,13 @@ def label(words: str, **options: Any) -> Widget:
     return widget("Label", title=words, **options)
 
 
+@or_broken
 def text(topic: str, **options: Any) -> Widget:
     """A topic's value as text: a string, a number or a boolean."""
     return widget("Text Display", topic, **options)
 
 
+@or_broken
 def number(
     topic: str, decimals: int = 2, unit: str | None = None, show_in: str | None = None, **options: Any
 ) -> Widget:
@@ -207,6 +212,7 @@ def number(
     return widget("Text Display", topic, **{"data_type": "double", "decimal_places": decimals, **options})
 
 
+@or_broken
 def table(topic: str, data_type: str = "string", **options: Any) -> Widget:
     """Rows and columns, for results such as every module's offset. Needs raptaboard 0.8.0.
 
@@ -227,16 +233,19 @@ def table(topic: str, data_type: str = "string", **options: Any) -> Widget:
     return widget("Table", topic, **{"data_type": data_type, **options})
 
 
+@or_broken
 def light(topic: str, **options: Any) -> Widget:
     """A box that is green while a boolean is true and red while it is false."""
     return widget("Boolean Box", topic, **{"data_type": "boolean", **options})
 
 
+@or_broken
 def switch(topic: str, **options: Any) -> Widget:
     """An on/off switch for a boolean the robot reads."""
     return widget("Toggle Switch", topic, **{"data_type": "boolean", **options})
 
 
+@or_broken
 def toggle_button(topic: str, **options: Any) -> Widget:
     """A button that turns a boolean on and off.
 
@@ -246,6 +255,7 @@ def toggle_button(topic: str, **options: Any) -> Widget:
     return widget("Toggle Button", topic, **{"data_type": "boolean", **options})
 
 
+@or_broken
 def slider(topic: str, low: float, high: float, **options: Any) -> Widget:
     """A slider that sets a number.
 
@@ -259,6 +269,7 @@ def slider(topic: str, low: float, high: float, **options: Any) -> Widget:
     return widget("Number Slider", topic, **{"data_type": "double", "min_value": low, "max_value": high, **options})
 
 
+@or_broken
 def gauge(topic: str, low: float, high: float, **options: Any) -> Widget:
     """A round gauge.
 
@@ -272,6 +283,7 @@ def gauge(topic: str, low: float, high: float, **options: Any) -> Widget:
     return widget("Radial Gauge", topic, **{"data_type": "double", "min_value": low, "max_value": high, **options})
 
 
+@or_broken
 def heading(topic: str, clockwise: bool = False, **options: Any) -> Widget:
     """A dial with a robot on it that turns to face an angle, with 0 straight up.
 
@@ -296,6 +308,7 @@ class Line:
     color: str | None = None
 
 
+@or_broken
 def line(topic: str, name: str | None = None, color: str | None = None) -> Line:
     """One line on a :func:`graph`, with a name or color of its own.
 
@@ -307,6 +320,7 @@ def line(topic: str, name: str | None = None, color: str | None = None) -> Line:
     return Line(check_topic(topic), name, color)
 
 
+@or_broken
 def graph(*lines: str | Line, **options: Any) -> Widget:
     """A graph over time of one topic or more.
 
@@ -336,6 +350,7 @@ def graph(*lines: str | Line, **options: Any) -> Widget:
     return widget("Graph", first.topic, **{"data_type": "double", **options})
 
 
+@or_broken
 def pid(table: str, allow_control: bool = False, **options: Any) -> Widget:
     """A PID controller's gains, setpoint, measurement and graph.
 
@@ -347,6 +362,7 @@ def pid(table: str, allow_control: bool = False, **options: Any) -> Widget:
     return widget("PIDController", table, allow_control=allow_control, **options)
 
 
+@or_broken
 def command(table: str, allow_control: bool = False, **options: Any) -> Widget:
     """A command and whether it is running.
 
@@ -358,6 +374,7 @@ def command(table: str, allow_control: bool = False, **options: Any) -> Widget:
     return widget("Command", table, allow_control=allow_control, **options)
 
 
+@or_broken
 def camera(name: str, **options: Any) -> Widget:
     """A camera's picture.
 
@@ -368,6 +385,7 @@ def camera(name: str, **options: Any) -> Widget:
     return widget("Camera Stream", f"/CameraPublisher/{name}", **options)
 
 
+@or_broken
 def field(topic: str, **options: Any) -> Widget:
     """The field, with the robot on it.
 

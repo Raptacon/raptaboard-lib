@@ -33,6 +33,8 @@ from collections import deque
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 
+from raptaboardlib.mistakes import or_broken
+
 FLICKER_CHANGES = 6
 """This many changes within a second is a flickering signal, not a hand."""
 
@@ -136,6 +138,7 @@ def _amount(value: float, unit: str) -> str:
     return f"{'1.0' if text == '1' and unit else text} {unit}".rstrip()
 
 
+@or_broken
 def moved(position: Callable[[], float], *, at_least: float, unit: str = "") -> Check:
     """Passes once a position has changed enough, either way, since the step began.
 
@@ -167,6 +170,7 @@ def moved(position: Callable[[], float], *, at_least: float, unit: str = "") -> 
     return CheckWithReading(watch, Reading(so_far, "Moved", unit=unit))
 
 
+@or_broken
 def within(value: Callable[[], float], target: float, *, tolerance: float, for_s: float = 0.5, unit: str = "") -> Check:
     """Passes once a reading has stayed close to a target for a while.
 
@@ -198,6 +202,7 @@ def within(value: Callable[[], float], target: float, *, tolerance: float, for_s
     return CheckWithReading(watch, Reading(value, "Now", unit=unit))
 
 
+@or_broken
 def seen(condition: Callable[[], bool], message: str = "", *, measured: Callable[[], str] = str) -> Check:
     """Passes the first time a function is true: for anything the other checks don't cover.
 
@@ -275,6 +280,7 @@ def _on_then_off(
     return CheckWithReading(watch, Reading(read, title, on, off))
 
 
+@or_broken
 def beam_break(broken: Callable[[], bool], *, sticky: bool = False) -> Check:
     """Passes when a beam break sensor sees a hand come and go.
 
@@ -302,6 +308,7 @@ def beam_break(broken: Callable[[], bool], *, sticky: bool = False) -> Check:
     )
 
 
+@or_broken
 def pressed(is_pressed: Callable[[], bool], *, sticky: bool = False) -> Check:
     """Passes when a limit switch is pressed and let go. It works like :func:`beam_break`.
 

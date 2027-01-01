@@ -2,7 +2,7 @@
 Which code the robot has: the git branch and commit, and whether it had changes that weren't committed.
 
 ``robotpy deploy`` saves these with the code. In the simulator they come from
-git itself. :class:`~raptaboardlib.checkout.Checkout` puts them in every
+git itself. :class:`~raptaboardlib.raptaboard.Raptaboard` puts them in every
 checklist, so a report says which code the robot had.
 
 Example:

@@ -19,6 +19,7 @@ Example:
 from typing import Any
 
 from raptaboardlib.catalog import PageError
+from raptaboardlib.mistakes import or_broken
 from raptaboardlib.widgets import Widget, check_topic, label, light
 
 Value = bool | int | float | str
@@ -29,6 +30,7 @@ def _action(kind: str, topic: str, **details: Any) -> dict[str, Any]:
     return {"kind": kind, "topic": check_topic(topic), **details}
 
 
+@or_broken
 def choices(topic: str, values: dict[str, Value], **options: Any) -> list[Widget]:
     """One key per choice, lit while the topic holds its value.
 
@@ -42,6 +44,7 @@ def choices(topic: str, values: dict[str, Value], **options: Any) -> list[Widget
     return [label(name, deck_action=_action("radio", topic, value=v), **options) for name, v in values.items()]
 
 
+@or_broken
 def set_key(topic: str, value: Value, name: str, **options: Any) -> Widget:
     """A key that writes one value.
 
@@ -54,6 +57,7 @@ def set_key(topic: str, value: Value, name: str, **options: Any) -> Widget:
     return label(name, deck_action=_action("set", topic, value=value), **options)
 
 
+@or_broken
 def step(
     topic: str, by: float, low: float | None = None, high: float | None = None, name: str | None = None, **options: Any
 ) -> Widget:
@@ -73,6 +77,7 @@ def step(
     return label(name or f"{by:+g}", deck_action=_action("step", topic, by=by, **limits), **options)
 
 
+@or_broken
 def toggle_key(topic: str, name: str | None = None, **options: Any) -> Widget:
     """A key that turns a boolean on and off, and shows which it is.
 
@@ -84,6 +89,7 @@ def toggle_key(topic: str, name: str | None = None, **options: Any) -> Widget:
     return light(topic, title=name, deck_action=_action("toggle", topic), **options)
 
 
+@or_broken
 def hold_key(topic: str, name: str | None = None, **options: Any) -> Widget:
     """A key that makes a boolean true while it is held.
 

@@ -16,10 +16,10 @@ import ntcore
 import pytest
 import wpilib
 from commands2.button import Trigger
+from wpilib import Gamepad
 from wpilib.simulation import DriverStationSim, GamepadSim
 
-from raptaboardlib import Checklist, ChecklistError, controller_button, seen, within
-from raptaboardlib.checkout import Checkout
+from raptaboardlib import Checklist, ChecklistError, Raptaboard, controller_button, seen, within
 
 HOLD = "Hold A on controller 0 to start"
 KEEP = "Keep holding A on controller 0"
@@ -60,15 +60,15 @@ class Robot:
         self.pad = wpilib.Gamepad(0)
         self.sim = GamepadSim(self.pad)
         settings = {
-            "button": controller_button(0, "face_down"),
+            "button": controller_button(0, Gamepad.Button.FACE_DOWN),
             "limit_s": 5.0,
             "check": within(lambda: self.rpm, 2000, tolerance=50, for_s=1.0, unit="rpm"),
         } | step
         self.list = Checklist("flywheel", "Flywheel")
         self.list.run("spin", "Spin to 2000 rpm", self.flywheel.go("test"), **settings)
         self.list.confirm("look", "Nothing loose")
-        self.checkout = Checkout(instance=nt, clock=lambda: self.now)
-        self.checkout.add(self.list)
+        self.rb = Raptaboard(instance=nt, clock=lambda: self.now)
+        self.rb.add(self.list)
         self.run = {"id": "run-1", "turn": 0}
         self.sends = nt.get_string_topic("/raptaboard/Checklists/Run").publish_ex(
             "json", {}, ntcore.PubSubOptions(send_all=True)
@@ -88,7 +88,7 @@ class Robot:
             self.now += 0.02
             DriverStationSim.notify_new_data()
             self.scheduler.run()
-            self.checkout.periodic()
+            self.rb.update()
 
     def unplug(self):
         self.sim.set_buttons_available(0)
@@ -332,11 +332,11 @@ class TestHolding:
                 name,
                 name,
                 mechanism.go(f"test {name}"),
-                button=controller_button(0, "face_down"),
+                button=controller_button(0, Gamepad.Button.FACE_DOWN),
                 limit_s=5,
                 check=seen(lambda: robot.rpm > 0),
             )
-        robot.checkout.add(more)
+        robot.rb.add(more)
         robot.mode(enabled=False)
         robot.open("one", "two")
         robot.mode()
@@ -495,9 +495,9 @@ class TestOwning:
         once = commands2.InstantCommand(lambda: starts.append(1), flywheel)
         robot = make(check=None, ask="Did it move?")
         more = Checklist("once", "Once")
-        button = controller_button(0, "face_down")
+        button = controller_button(0, Gamepad.Button.FACE_DOWN)
         more.run("go", "Go", once, button=button, limit_s=5, ask="Did it move?")
-        robot.checkout.add(more)
+        robot.rb.add(more)
         robot.mode(enabled=False)
         robot.open("go", "once")
         robot.mode()
@@ -509,7 +509,7 @@ class TestOwning:
 class TestMistakes:
     def test_in_a_step(self, make):
         robot = make()
-        button = controller_button(0, "face_down")
+        button = controller_button(0, Gamepad.Button.FACE_DOWN)
         bad = Checklist("bad", "Bad")
         with pytest.raises(ChecklistError, match="needs a check, or an ask"):
             bad.run("a", "A", robot.flywheel.go("x"), button=button, limit_s=5)
@@ -517,16 +517,67 @@ class TestMistakes:
             bad.run("a", "A", commands2.InstantCommand(), button=button, limit_s=5, ask="Well?")
         with pytest.raises(ChecklistError, match="limit_s"):
             bad.run("a", "A", robot.flywheel.go("x"), button=button, limit_s=0, ask="Well?")
-        with pytest.raises(ValueError, match="no button 'A'"):
+        with pytest.raises(ValueError, match="such as Gamepad.Button.FACE_DOWN, not 'A'"):
             controller_button(0, "A")
         with pytest.raises(ValueError, match="numbered 0 to 5"):
-            controller_button(6, "face_down")
+            controller_button(6, Gamepad.Button.FACE_DOWN)
 
     def test_one_command_in_two_steps(self, make):
         robot = make()
-        command, button = robot.flywheel.go("x"), controller_button(0, "face_down")
+        command, button = robot.flywheel.go("x"), controller_button(0, Gamepad.Button.FACE_DOWN)
         bad = Checklist("bad", "Bad")
         bad.run("a", "A", command, button=button, limit_s=5, ask="Well?")
         bad.run("b", "B", command, button=button, limit_s=5, ask="Well?")
         with pytest.raises(ChecklistError, match="step 'b': its command .* Make a new one"):
-            robot.checkout.add(bad)
+            robot.rb.add(bad)
+
+
+class TestACommandWithAMistake:
+    """One that raises an error, such as a misspelled name in a team's own command."""
+
+    def bad(self, robot, at="run"):
+        def run():
+            robot.flywheel.output = "bad"
+            if at == "run":
+                raise AttributeError("no such motor")
+
+        def end(interrupted):
+            robot.flywheel.output = "stopped"
+            if at == "end":
+                raise AttributeError("no such motor")
+
+        command = commands2.FunctionalCommand(lambda: None, run, end, lambda: False, robot.flywheel)
+        more = Checklist("bad", "Bad")
+        button = controller_button(0, Gamepad.Button.FACE_DOWN)
+        more.run("go", "Go", command, button=button, limit_s=5, ask="Did it move?")
+        robot.rb.add(more)
+        robot.mode(enabled=False)
+        robot.open("go", "bad")
+        robot.mode()
+
+    def test_it_stops_tests(self, make):
+        robot = make()
+        self.bad(robot)
+        with pytest.raises(AttributeError):
+            robot.hold()
+
+    def test_on_a_robot_the_step_fails_and_the_motors_stop(self, make, on_a_robot):
+        robot = make()
+        self.bad(robot)
+        robot.hold()
+        assert robot.flywheel.output == "stopped"
+        assert robot.found == (False, "The command has a mistake: AttributeError: no such motor")
+        assert on_a_robot() == ['Step "Go" failed: The command has a mistake: AttributeError: no such motor']
+        robot.hold(False)
+        robot.close()
+        robot.wait(0.1)
+        assert robot.flywheel.output == "default", "given back"
+
+    def test_one_in_its_end(self, make, on_a_robot):
+        robot = make()
+        self.bad(robot, at="end")
+        robot.hold()
+        assert robot.flywheel.output == "bad"
+        robot.hold(False)
+        robot.wait(0.1)
+        assert robot.flywheel.output == "stopped"

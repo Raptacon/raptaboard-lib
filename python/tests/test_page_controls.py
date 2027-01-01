@@ -16,10 +16,10 @@ import ntcore
 import pytest
 import wpilib
 from commands2.button import Trigger
+from wpilib import Gamepad
 from wpilib.simulation import DriverStationSim, GamepadSim, pause_timing, resume_timing, step_timing
 
-from raptaboardlib import Checklist, Page, PageError, controller_button, label, seen
-from raptaboardlib.checkout import Checkout
+from raptaboardlib import Checklist, Page, PageError, Raptaboard, controller_button, label, seen
 
 ALL_CLEAR = "Check that everyone is clear of the robot"
 ENABLE = "Click Enable in the Driver Station"
@@ -65,15 +65,15 @@ class Robot:
         self.page = Page("arm", "Arm")
         self.page.row(label("The arm"))
         also = [self.drive] if also_drive else []
-        a, b = controller_button(0, "face_down"), controller_button(0, "face_right")
+        a, b = controller_button(0, Gamepad.Button.FACE_DOWN), controller_button(0, Gamepad.Button.FACE_RIGHT)
         self.page.control("Up", self.arm.go("up", up_loops), button=a, limit_s=2, also_own=also)
         self.page.control("Down", self.arm.go("down"), button=b, limit_s=5, toggle=True)
         if idle:
             self.page.idle(self.arm.go("hold still"))
-        self.page.publish(nt)
+        self.rb = Raptaboard(instance=nt)
+        self.rb.add(self.page)
         self.state = nt.get_string_topic("/raptaboard/PageControls").subscribe("{}")
         self.shown = nt.get_string_topic("/raptaboard/OpenPage").publish()
-        self.checkout = None
 
     def open(self, id="arm"):
         self.shown.set(id)
@@ -91,8 +91,7 @@ class Robot:
             step_timing(0.02)
             DriverStationSim.notify_new_data()
             self.scheduler.run()
-            if self.checkout is not None:
-                self.checkout.periodic()
+            self.rb.update()
 
     def wait(self, seconds):
         self.loops(round(seconds / 0.02))
@@ -145,7 +144,7 @@ def make():
     commands2.CommandScheduler.get_instance().cancel_all()
     commands2.CommandScheduler.reset_instance()
     for robot in robots:
-        robot.page.withdraw()
+        robot.rb.remove(robot.page)
     robots.clear()
     resume_timing()
     DriverStationSim.reset_data()
@@ -237,6 +236,8 @@ class TestWhenItMayNot:
         robot = make()
         robot.a()
         robot.open("")
+        assert robot.arm.output == "stopped"
+        robot.loops()
         assert robot.arm.output == "default", "given back"
         assert json.loads(robot.state.get()) == {}
         robot.open()
@@ -255,10 +256,10 @@ class TestWhenItMayNot:
     def test_a_page_taken_back(self, make):
         robot = make()
         robot.a()
-        robot.page.withdraw()
-        robot.loops(2)
+        robot.rb.remove(robot.page)
+        robot.loops(3)
         assert robot.arm.output == "default"
-        robot.page.publish(robot.nt)
+        robot.rb.add(robot.page)
         robot.loops(2)
         assert robot.arm.output == "stopped"
         robot.a(False)
@@ -341,9 +342,15 @@ class TestOtherCommands:
         robot = make()
         steps = Checklist("arm", "Arm")
         step = robot.arm.go("step")
-        steps.run("up", "Arm up", step, button=controller_button(0, "face_down"), limit_s=5, check=seen(lambda: False))
-        robot.checkout = Checkout(instance=robot.nt)
-        robot.checkout.add(steps)
+        steps.run(
+            "up",
+            "Arm up",
+            step,
+            button=controller_button(0, Gamepad.Button.FACE_DOWN),
+            limit_s=5,
+            check=seen(lambda: False),
+        )
+        robot.rb.add(steps)
         robot.mode(enabled=False)
         run = robot.nt.get_string_topic("/raptaboard/Checklists/Run").publish_ex(
             "json", {}, ntcore.PubSubOptions(send_all=True)
@@ -365,10 +372,10 @@ class TestOtherCommands:
 class TestHints:
     def test_what_the_dashboard_gets(self):
         page = Page("intake", "Intake")
-        page.hint("Run the intake", "face_right", controller="mechanisms", how="hold")
-        page.hint("Drive", "left_stick_move")
-        page.hint("Shoot", "right_trigger", controller=1, label="R2")
-        page.hint("Lights", "face_up")
+        page.hint("Run the intake", Gamepad.Button.FACE_RIGHT, controller=None, name="mechanisms", how="hold")
+        page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=0)
+        page.hint("Shoot", Gamepad.Axis.RIGHT_TRIGGER, controller=wpilib.Gamepad(1), label="R2")
+        page.hint("Lights", Gamepad.Button.FACE_UP, controller=0)
         run, drive, shoot, lights = page.to_dict()["controls"]
         assert run == {
             "title": "Run the intake",
@@ -385,8 +392,8 @@ class TestHints:
         """Beside a control, in any mode, and on a page that's open."""
         robot = make()
         Trigger(robot.pad.get_face_up_button).while_true(robot.drive.go("normal"))
-        robot.page.hint("Drive", "face_up")
-        robot.page.publish(robot.nt)
+        robot.page.hint("Drive", Gamepad.Button.FACE_UP, controller=0)
+        robot.rb.add(robot.page)
         assert [c.get("hint", False) for c in robot.page.to_dict()["controls"]] == [False, False, True]
         for mode in (hal.RobotMode.UTILITY, hal.RobotMode.TELEOPERATED):
             robot.mode(mode)
@@ -402,12 +409,12 @@ class TestHints:
         robot = make()
         page = Page("mine", "Mine")
         page.row(label("X"))
-        page.hint("No number", "face_up", controller="driver")
-        page.hint("Lights", "face_up", controller="driver", port=0)
-        page.hint("Drive", "left_stick_move")
-        page.hint("Shoot", "right_trigger")
-        page.hint("Not plugged in", "face_up", controller=1)
-        page.publish(robot.nt)
+        page.hint("No number", Gamepad.Button.FACE_UP, controller=None, name="driver")
+        page.hint("Lights", Gamepad.Button.FACE_UP, controller=0, name="driver")
+        page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=0)
+        page.hint("Shoot", Gamepad.Axis.RIGHT_TRIGGER, controller=0)
+        page.hint("Not plugged in", Gamepad.Button.FACE_UP, controller=1)
+        robot.rb.add(page)
         robot.mode(hal.RobotMode.TELEOPERATED)
 
         def state():
@@ -426,14 +433,14 @@ class TestHints:
         assert state() == {"page": "mine", "pressed": [2, 3]}
         robot.plug_in(False)
         assert state() == {}
-        page.withdraw()
+        robot.rb.remove(page)
         robot.plug_in()
         assert state() == {}
 
     def test_beside_controls_they_count_after_them(self, make):
         robot = make()
-        robot.page.hint("Lights", "face_up")
-        robot.page.publish(robot.nt)
+        robot.page.hint("Lights", Gamepad.Button.FACE_UP, controller=0)
+        robot.rb.add(robot.page)
         robot.sim.set_face_up_button(True)
         robot.loops(2)
         state = json.loads(robot.state.get())
@@ -443,15 +450,16 @@ class TestHints:
         page = Page("intake", "Intake")
         for wrong, says in [
             ({"title": " "}, "needs a title"),
-            ({"button": "A"}, "no button 'A'"),
+            ({"button": "A"}, "FACE_DOWN, not 'A'"),
             ({"how": "wiggle"}, "how is press"),
             ({"controller": 6}, "numbered 0 to 5"),
-            ({"controller": " "}, "number or its name"),
-            ({"controller": "driver", "port": 6}, "numbered 0 to 5"),
-            ({"controller": 1, "port": 1}, "the number once"),
+            ({"controller": None}, "number or its name"),
+            ({"controller": "driver"}, "not 'driver'"),
+            ({"button": Gamepad.Button.GUIDE}, "can't show the button GUIDE"),
+            ({"button": "face_up"}, "Gamepad.Button.FACE_UP, from wpilib"),
         ]:
             with pytest.raises(PageError, match=says):
-                page.hint(**{"title": "X", "button": "face_down"} | wrong)
+                page.hint(**{"title": "X", "button": Gamepad.Button.FACE_DOWN, "controller": 0} | wrong)
         assert page.hints == []
 
 
@@ -459,23 +467,61 @@ def test_a_controller_with_a_name(make):
     robot = make(ready=False)
     page = Page("named", "Named")
     page.row(label("X"))
-    button = controller_button(0, "face_down", name="driver")
+    button = controller_button(0, Gamepad.Button.FACE_DOWN, name="driver")
     page.control("Up", robot.arm.go("x"), button=button, limit_s=5)
     assert page.to_dict()["controls"][0]["controller"]["name"] == "driver"
-    page.publish(robot.nt)
+    robot.rb.add(page)
     robot.mode()
     robot.open("named")
     robot.a()
     assert robot.says == ("running", "Up. Let go of A on the driver controller to stop")
     robot.plug_in(False)
     assert robot.says[1] == "Its controller was unplugged. Plug in the driver controller (0)"
-    page.withdraw()
+    robot.rb.remove(page)
+
+
+def test_a_command_with_a_mistake_on_a_robot(make, on_a_robot):
+    robot = make(ready=False)
+    page = Page("bad", "Bad")
+    page.row(label("X"))
+
+    def run():
+        raise AttributeError("no such motor")
+
+    stops = []
+    command = commands2.FunctionalCommand(lambda: None, run, stops.append, lambda: False, robot.arm)
+    page.control("Up", command, button=controller_button(robot.pad, Gamepad.Button.FACE_DOWN), limit_s=5)
+    robot.rb.add(page)
+    robot.mode()
+    robot.open("bad")
+    robot.a()
+    robot.loops(5)
+    assert stops == [True], "stopped once, and not started again while the button is down"
+    assert robot.says[0] == "blocked" and "no such motor" in robot.says[1]
+    assert on_a_robot() == ['Bad, "Up" stopped: its command has a mistake: AttributeError: no such motor']
+
+
+def test_the_motors_stop_when_update_isnt_called(make):
+    robot = make()
+    robot.a()
+    assert robot.arm.output == "up"
+    for _ in range(4):
+        robot.scheduler.run()
+    assert robot.arm.output == "stopped"
+
+
+@pytest.mark.parametrize("kind", ["Gamepad", "CommandGamepad", "CommandXboxController", "XboxController", "Joystick"])
+def test_a_button_from_the_robots_own_controller(kind):
+    import commands2.button
+
+    controller = getattr(commands2.button if kind.startswith("Command") else wpilib, kind)(3)
+    assert controller_button(controller, Gamepad.Button.FACE_UP).name == "Y on controller 3"
 
 
 class TestMistakes:
     def test_in_a_control(self, make):
         robot = make(ready=False)
-        page, a = Page("bad", "Bad"), controller_button(0, "face_down")
+        page, a = Page("bad", "Bad"), controller_button(0, Gamepad.Button.FACE_DOWN)
         with pytest.raises(PageError, match="has no subsystem"):
             page.control("X", commands2.InstantCommand(), button=a, limit_s=5)
         for limit in (0, 601):
@@ -486,14 +532,14 @@ class TestMistakes:
         command = robot.arm.go("x")
         page.control("X", command, button=a, limit_s=5)
         with pytest.raises(PageError, match="A on controller 0 is already for 'X'"):
-            page.control("Y", robot.arm.go("y"), button=controller_button(0, "face_down"), limit_s=5)
+            page.control("Y", robot.arm.go("y"), button=controller_button(0, Gamepad.Button.FACE_DOWN), limit_s=5)
         with pytest.raises(PageError, match="Make a new one for the page"):
-            page.control("Y", command, button=controller_button(0, "face_up"), limit_s=5)
+            page.control("Y", command, button=controller_button(0, Gamepad.Button.FACE_UP), limit_s=5)
         page.idle(robot.arm.go("idle"))
         with pytest.raises(PageError, match="it has one already"):
             page.idle(robot.arm.go("idle"))
 
     def test_after_publishing(self, make):
         robot = make(ready=False)
-        with pytest.raises(PageError, match="before publishing"):
-            robot.page.control("X", robot.arm.go("x"), button=controller_button(0, "face_up"), limit_s=5)
+        with pytest.raises(PageError, match="before adding"):
+            robot.page.control("X", robot.arm.go("x"), button=controller_button(0, Gamepad.Button.FACE_UP), limit_s=5)

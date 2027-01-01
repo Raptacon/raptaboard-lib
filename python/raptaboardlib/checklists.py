@@ -6,7 +6,7 @@ lists, so each subsystem has its own and "After match" is made of them. A
 mistake, such as the same step id twice, is a :class:`ChecklistError` when the
 code runs, so ``python -m robotpy test`` finds it.
 
-This file only describes the lists. ``raptaboardlib/checkout.py`` shows
+This file only describes the lists. ``rb.add(checklist)`` (:class:`~raptaboardlib.raptaboard.Raptaboard`) shows
 them on the dashboard, and ``raptaboardlib/checks.py`` has the checks.
 
 Example:
@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from raptaboardlib.catalog import PageError
 from raptaboardlib.checks import Check, CheckWithReading, Reading
+from raptaboardlib.mistakes import Mistake, remembered
 from raptaboardlib.pages import Page
 from raptaboardlib.widgets import Widget, light, number
 
@@ -189,8 +190,13 @@ class Checklist:
 
     Attributes:
         steps: The steps so far.
+        mistake: The first mistake met on a robot, which leaves the list out. Elsewhere it's an error at once.
     """
 
+    id = title = "?"
+    mistake: Mistake | None = None
+
+    @remembered
     def __init__(
         self,
         id: str,
@@ -202,6 +208,7 @@ class Checklist:
         page: Page | None = None,
         version: str = "",
     ) -> None:
+        self.id, self.title = id, title
         _check_id("Checklist", id)
         if not title.strip():
             raise ChecklistError(f"Checklist {id!r} needs a title.")
@@ -211,8 +218,6 @@ class Checklist:
             raise ChecklistError(
                 f"Checklist {id!r}: version is text of at most {MOST_VERSION} letters, not {version!r}."
             )
-        self.id = id
-        self.title = title
         self.version = version.strip()
         self.when = when
         self.text = text
@@ -243,6 +248,8 @@ class Checklist:
             page.row(*(_for_a_step(widget, limit_s) for widget in widgets))
         except PageError as error:
             raise ChecklistError(f"{where}: {error}") from error
+        if page.mistake is not None:
+            raise ChecklistError(f"{where}: {page.mistake.error}")
         for widget, at in page.placed:
             if any(at[i] + widget.page_size()[i] > MOST_CELLS for i in (0, 1)):
                 raise ChecklistError(f"{where}: {widget.title!r} is outside the {MOST_CELLS} by {MOST_CELLS} cells.")
@@ -287,6 +294,7 @@ class Checklist:
             shown["skip_reasons"] = list(self._reasons(where, own, self.skip_reasons))
         self.steps.append(Step(id, kind, title, shown, check, checklist, page, moves))
 
+    @remembered
     def confirm(
         self,
         id: str,
@@ -315,6 +323,7 @@ class Checklist:
         """
         self._add(id, "confirm", title, text, live, skip_reasons, widgets=widgets, page=page)
 
+    @remembered
     def watch(
         self,
         id: str,
@@ -397,6 +406,7 @@ class Checklist:
             widgets = [] if reading is None else [_reading_widget(reading, f"{READINGS}/{self.id}/{id}")]
         return settings, widgets
 
+    @remembered
     def run(
         self,
         id: str,
@@ -475,6 +485,7 @@ class Checklist:
             id, "run", title, text, live, skip_reasons, settings, check=check, widgets=widgets, page=page, moves=moves
         )
 
+    @remembered
     def enter(
         self,
         id: str,
@@ -530,6 +541,7 @@ class Checklist:
             settings["choices"] = picks
         self._add(id, "enter", title, text, live, skip_reasons, settings, widgets=widgets, page=page)
 
+    @remembered
     def sublist(
         self, checklist: "Checklist", *, id: str = "", title: str = "", text: str = "", skip_reasons: Iterable[str] = ()
     ) -> None:

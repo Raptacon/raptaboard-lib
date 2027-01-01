@@ -30,7 +30,18 @@ def test_the_readmes_install_this_version():
 
 def test_it_needs_no_command_framework():
     """Only steps and buttons that run motors do."""
-    code = "import sys; sys.modules['commands2'] = None; import raptaboardlib, raptaboardlib.checkout"
+    code = """
+import sys
+sys.modules["commands2"] = None
+from wpilib import Gamepad
+from raptaboardlib import Checklist, Page, Raptaboard, label
+page, pit, rb = Page("a", "A"), Checklist("pit", "Pit"), Raptaboard()
+page.row(label("Hello"))
+page.hint("Drive", Gamepad.Axis.LEFT_Y, controller=0)
+pit.confirm("look", "Look", page=page)
+rb.add(pit)
+rb.update()
+"""
     subprocess.run([sys.executable, "-c", code], check=True)
 
 

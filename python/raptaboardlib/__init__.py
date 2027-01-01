@@ -1,25 +1,23 @@
 """
-Build raptaboard pages (dashboard tabs and Stream Deck keys) and checkout checklists from robot code.
+The robot's side of raptaboard: dashboard pages, Stream Deck keys, checkout checklists and menus, from robot code.
 
-A page is ordinary Python, so a loop can make one row per swerve module, and
-a mistake (a misspelled setting, two widgets on top of each other) fails in
-``python -m robotpy test`` instead of at an event.
+Make one :class:`Raptaboard` in ``robot.py`` and call its ``update()`` every loop. Describe a page, then add it:
 
-``page.publish()`` in ``robot.py`` makes the page a tab in raptaboard, shown by its
-"Robot pages" checkbox (from version 0.8.1). ``page.save(...)`` writes a layout file instead, which
-raptaboard opens like any other, with no robot.
-
-Example:
-    >>> from raptaboardlib import Page, choices, gauge, graph, line, slider, step
+    >>> from raptaboardlib import Page, Raptaboard, choices, gauge, graph, line, slider, step
+    >>> rb = Raptaboard()
+    >>> speed, setpoint = rb.publish("Flywheel/speed", lambda: 1500.0, unit="rpm"), "/Tunables/Flywheel/setpoint"
     >>> page = Page("flywheel", "Flywheel")
-    >>> rpm, setpoint = "/Telemetry/Flywheel/rpm", "/Tunables/Flywheel/setpoint"
-    >>> page.row(graph(rpm, line(setpoint, "Wanted"), title="Speed", size=(6, 3)))
-    >>> page.row(slider(setpoint, 0, 6000, title="Setpoint"), gauge(rpm, 0, 6000))
+    >>> page.row(graph(speed, line(setpoint, "Wanted"), title="Speed", size=(6, 3)))
+    >>> page.row(slider(setpoint, 0, 6000, title="Setpoint"), gauge(speed, 0, 6000))
     >>> page.deck(choices(setpoint, {"Off": 0, "2000": 2000}), step(setpoint, 100), step(setpoint, -100))
-    >>> page.save("flywheel.json")  # doctest: +SKIP
+    >>> rb.add(page)
 
-Then in raptaboard use Open (Ctrl+O) and pick ``flywheel.json``. On the robot,
-``page.publish()`` instead.
+It's then a tab in raptaboard, shown by its "Robot pages" checkbox (from version 0.8.1). ``page.save("flywheel.json")``
+writes a layout file instead, which raptaboard opens like any other, with no robot.
+
+A page is ordinary Python, so a loop can make one row per swerve module. A mistake (a misspelled setting, two widgets
+on top of each other) fails in ``python -m robotpy test``. On a robot only the page with the mistake is left out, with
+an alert that says why.
 
 A checklist takes the pit crew through checking the robot, one step at a time.
 Some steps ask a person, and some the robot decides by watching its sensors:
@@ -28,6 +26,7 @@ Some steps ask a person, and some the robot decides by watching its sensors:
     >>> after_match = Checklist("after-match", "After match", when="match")
     >>> after_match.confirm("look", "Nothing loose or bent")
     >>> after_match.watch("beam", "Block the feeder's beam", beam_break(lambda: False), ask="Does it show broken?")
+    >>> rb.add(after_match)
 
 A step can also run motors while someone holds a controller button, and nothing else can
 use that subsystem meanwhile (:meth:`Checklist.run`). A page can have such buttons
@@ -37,21 +36,23 @@ the buttons and sticks you've bound yourself do (:meth:`Page.hint`).
 A menu, checkbox or label can also go at the top of raptaboard's window, there
 whatever tab is open (``raptaboardlib/menus.py``):
 
-    >>> from raptaboardlib import chooser, menu_add, menu_remove
-    >>> menu_add("Auto", chooser("/Tunables/Auto mode"))
-    >>> menu_remove("Auto")
+    >>> from raptaboardlib import chooser
+    >>> rb.menu("Auto", chooser("/Tunables/Auto mode"))
 
-``raptaboardlib/checkout.py`` puts them on the dashboard (raptaboard 0.8.1
-shows them), ``raptaboardlib/checks.py`` has every check.
+Everything else ``rb`` does is in ``raptaboardlib/raptaboard.py``, and every check in ``raptaboardlib/checks.py``.
+Code that uses Elastic's library changes only its import, to ``from raptaboardlib import elasticlib``.
 """
 
+from raptaboardlib import elasticlib
 from raptaboardlib.catalog import PageError
 from raptaboardlib.checklists import Checklist, ChecklistError
 from raptaboardlib.checks import beam_break, moved, pressed, seen, within
 from raptaboardlib.controls import controller_button
 from raptaboardlib.deck import choices, hold_key, set_key, step, toggle_key
-from raptaboardlib.menus import MenuItem, checkbox, chooser, info, menu_add, menu_remove
+from raptaboardlib.elasticlib import Notification, NotificationLevel
+from raptaboardlib.menus import MenuItem, checkbox, chooser, info
 from raptaboardlib.pages import Layout, Page
+from raptaboardlib.raptaboard import Raptaboard
 from raptaboardlib.widgets import (
     Widget,
     camera,
@@ -78,8 +79,11 @@ __all__ = [
     "ChecklistError",
     "Layout",
     "MenuItem",
+    "Notification",
+    "NotificationLevel",
     "Page",
     "PageError",
+    "Raptaboard",
     "Widget",
     "beam_break",
     "camera",
@@ -88,6 +92,7 @@ __all__ = [
     "chooser",
     "command",
     "controller_button",
+    "elasticlib",
     "field",
     "gauge",
     "graph",
@@ -97,8 +102,6 @@ __all__ = [
     "label",
     "light",
     "line",
-    "menu_add",
-    "menu_remove",
     "moved",
     "number",
     "pid",

@@ -1,40 +1,27 @@
 """
 Puts checklists on the dashboard, and does the robot's part of the one that's running.
 
-Make one :class:`Checkout` in ``robot.py``, add the lists people can start,
-and call :meth:`Checkout.periodic` every loop. raptaboard shows them from
-version 0.8.1; everything is under ``/raptaboard/`` (raptaboard's
-``docs/checklists.md`` describes it, for writing another dashboard).
+You don't need this file to write a checklist: :class:`~raptaboardlib.raptaboard.Raptaboard` uses it. Everything is
+under ``/raptaboard/`` (raptaboard's ``docs/checklists.md`` describes it, for writing another dashboard).
 
 raptaboard keeps the lists and the run, so a checklist goes on while the robot is
 off. The robot does what only it can: it looks at the sensors of the step that's open, and
 runs its motors. Only a list's ``run`` steps move anything, and only while the
 robot is enabled in Utility mode, away from the field, with a person holding the
 step's controller button. Those need the command scheduler to be running, as in a ``TimedCommandRobot``.
-
-Example:
-    .. code-block:: python
-
-        # in robot.py's __init__
-        self.checkout = Checkout()
-        self.checkout.add(after_match)
-
-        # in robot_periodic
-        self.checkout.periodic()
 """
 
 import json
 import logging
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import ntcore
 
 from raptaboardlib.checklists import READINGS, Checklist, ChecklistError, Step
-from raptaboardlib.code_version import code_version
+from raptaboardlib.mistakes import Reports
 from raptaboardlib.open_step import OpenStep
-from raptaboardlib.pages import FORMAT
+from raptaboardlib.pages import Page
 
 if TYPE_CHECKING:
     from raptaboardlib.motors import Motors
@@ -46,11 +33,12 @@ class Checkout:
     """The robot's checklists, and the step that's open.
 
     Args:
-        instance: The NetworkTables to use. Left out, the robot's.
+        nt: The NetworkTables to use.
         clock: Gives the time, seconds.
-        code: Which code the robot has, for the reports. Left out, the git branch and commit it was deployed
-            from (:mod:`raptaboardlib.code_version`). Empty for none. Your own text has to be the same each
-            time the same code starts: a checklist that's going on ends when it changes.
+        code: Which code the robot has, for the reports. Empty for none.
+        reports: Told when a step's check or command fails on a robot.
+        add_page: Puts a page that goes with a list on the dashboard.
+        give_way: Called while a step needs its motors: a page's controls let go.
 
     Attributes:
         run: The run as raptaboard last sent it, with every result so far, or empty. An earlier answer is in
@@ -59,16 +47,16 @@ class Checkout:
 
     def __init__(
         self,
-        *,
-        instance: ntcore.NetworkTableInstance | None = None,
-        clock: Callable[[], float] = time.monotonic,
-        code: str | None = None,
+        nt: ntcore.NetworkTableInstance,
+        clock: Callable[[], float],
+        code: str,
+        reports: Reports,
+        add_page: Callable[[Page], None],
+        give_way: Callable[[], None],
     ) -> None:
-        if code is None:
-            found = code_version()
-            code = found.text if found else ""
         self._code = {"code": code} if code else {}
-        self._nt = instance or ntcore.NetworkTableInstance.get_default()
+        self._nt = nt
+        self._reports, self._add_page, self._give_way = reports, add_page, give_way
         self._clock = clock
         self._lists: dict[str, Checklist] = {}
         self._published: dict[str, ntcore.StringPublisher] = {}
@@ -79,8 +67,6 @@ class Checkout:
         self._run_text = ""
         self._opened: tuple[Any, Any] | None = None
         self._open: OpenStep | None = None
-        self._format = self._nt.get_integer_topic("/raptaboard/Format").publish()
-        self._format.set(FORMAT)
         self._run = self._nt.get_string_topic("/raptaboard/Checklists/Run").subscribe_ex("json", "")
         self._offer = self._nt.get_string_topic("/raptaboard/Checklists/Offer").publish()
         self._offer.set("")
@@ -88,7 +74,7 @@ class Checkout:
     def add(self, checklist: Checklist) -> None:
         """Let people start this list. The lists in it can be started alone too.
 
-        Add its steps first: later ones aren't sent. Pages that go with its steps are published too.
+        Add its steps first: later ones aren't sent. Pages that go with its steps are added too.
 
         Args:
             checklist: The list.
@@ -106,18 +92,26 @@ class Checkout:
                 if step.moves is not None:
                     self._get_motors().add(each.title, step)
         for page in dict.fromkeys(checklist.pages()):
-            if not page.published:
-                page.publish(self._nt)
+            self._add_page(page)
         self._lists |= new
         for id, each in new.items():
             self._publish(f"Lists/{id}", each.to_dict() | self._code)
+
+    def has(self, checklist: Checklist) -> bool:
+        """Whether this list was added."""
+        return self._lists.get(checklist.id) is checklist
+
+    def release(self) -> None:
+        """Stop the motors."""
+        if self._motors is not None:
+            self._motors.release()
 
     def _get_motors(self) -> "Motors":
         if self._motors is None:
             # Here, not at the top: a team without commands2 can still have the other steps.
             from raptaboardlib.motors import Motors
 
-            self._motors = Motors()
+            self._motors = Motors(self._give_way)
         return self._motors
 
     def offer(self, checklist: Checklist) -> None:
@@ -132,12 +126,12 @@ class Checkout:
         Raises:
             ChecklistError: If it wasn't added.
         """
-        if self._lists.get(checklist.id) is not checklist:
+        if not self.has(checklist):
             raise ChecklistError(f"Add the checklist {checklist.title!r} before offering it.")
         if not self._going():
             self._offer.set(checklist.id)
 
-    def periodic(self) -> None:
+    def update(self) -> None:
         """Do the open step's part. Call this every loop."""
         now = self._clock()
         self._read_run()
@@ -146,6 +140,8 @@ class Checkout:
             hands = self._get_motors().look(doing.step) if doing.step.moves is not None else None
             doing.update(now, answered=self.run.get("answered") is True, hands=hands)
             self._show_reading(doing.step)
+            if doing.mistake:
+                self._reports.tell(f"step {doing.step.id}", f'Step "{doing.step.title}" failed: {doing.mistake}')
         if self._motors is not None:
             # Until the step is closed, also while the operator answers: normal buttons stay off its subsystems.
             self._motors.follow(doing.step if doing is not None else None, doing is not None and doing.moving)
