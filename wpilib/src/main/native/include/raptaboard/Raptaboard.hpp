@@ -16,8 +16,10 @@
 
 #include "raptaboard/Checklist.hpp"
 #include "raptaboard/Checks.hpp"
+#include "raptaboard/Controllers.hpp"
 #include "raptaboard/Errors.hpp"
 #include "raptaboard/Menus.hpp"
+#include "raptaboard/Motion.hpp"
 #include "raptaboard/Page.hpp"
 #include "raptaboard/Value.hpp"
 #include "raptaboard/Widgets.hpp"
@@ -132,7 +134,7 @@ class Raptaboard {
   /// The checklist run so far, with its answers. Empty if there's none.
   const wpi::util::json& Run() const;
 
-  /// Call it once per loop.
+  /// Call it once per loop, in RobotPeriodic. If it stops, so do the motors.
   void Update();
 
  private:

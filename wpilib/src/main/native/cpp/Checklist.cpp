@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -115,6 +116,14 @@ std::shared_ptr<StepData> AddStep(ChecklistData& list, std::string_view id,
   return step;
 }
 
+void CheckFunction(std::string_view id, const Check& check) {
+  if (!Access::Begin(check)) {
+    throw ChecklistError(std::format(
+        "Step \"{}\" needs a check that has a function, such as Moved(...).",
+        id));
+  }
+}
+
 /// What every step has, from any step's options.
 ConfirmOptions Common(const auto& options) {
   return {options.text, options.live, options.widgets, options.skipReasons,
@@ -157,6 +166,10 @@ void AddEnter(json& shown, const EnterOptions& enter,
 
 void AddDecided(json& shown, const StepData& step, const std::string& where) {
   auto verdict = step.WhoDecides();
+  if (!step.check && (IsBlank(step.ask) || verdict != Verdict::OPERATOR)) {
+    throw ChecklistError(
+        where + " needs a check, or an ask for the operator to decide.");
+  }
   if ((verdict == Verdict::ROBOT) != IsBlank(step.ask)) {
     throw ChecklistError(std::format(
         "{}: this verdict {}.", where,
@@ -178,6 +191,10 @@ void AddDecided(json& shown, const StepData& step, const std::string& where) {
   }
   if (step.limit) {
     shown["limit_s"] = step.limit->value();
+  }
+  if (step.IsRun()) {
+    shown["control"] = step.isToggle ? "toggle" : "hold";
+    shown["controller"] = Access::Data(*step.button).ToJson();
   }
 }
 
@@ -314,17 +331,31 @@ void Checklist::Enter(std::string_view id, std::string_view title,
 
 void Checklist::Watch(std::string_view id, std::string_view title,
                       const Check& check, const WatchOptions& options) {
-  if (!Access::Begin(check)) {
-    throw ChecklistError(std::format(
-        "Step \"{}\" needs a check that has a function, such as Moved(...).",
-        id));
-  }
+  CheckFunction(id, check);
   auto step = AddStep(*m_data, id, title, "watch", Common(options));
   step->check = check;
   step->ask = options.ask;
   step->verdict = options.verdict;
   step->acknowledge = options.acknowledge;
   step->limit = options.limit;
+}
+
+void Checklist::Run(std::string_view id, std::string_view title,
+                    const Motion& motion, const ControllerButton& button,
+                    wpi::units::second_t limit, const RunOptions& options) {
+  if (options.check) {
+    CheckFunction(id, *options.check);
+  }
+  auto step = AddStep(*m_data, id, title, "run", Common(options));
+  step->check = options.check;
+  step->ask = options.ask;
+  step->verdict = options.verdict;
+  step->acknowledge = options.acknowledge;
+  step->limit = limit;
+  step->motion = motion;
+  step->button = button;
+  step->idle = options.idle;
+  step->isToggle = options.toggle;
 }
 
 void Checklist::Sublist(const Checklist& checklist,
@@ -348,7 +379,9 @@ void Checklist::Sublist(const Checklist& checklist,
 namespace detail {
 
 Verdict StepData::WhoDecides() const {
-  return verdict.value_or(IsBlank(ask) ? Verdict::ROBOT : Verdict::BOTH);
+  return verdict.value_or(IsBlank(ask) ? Verdict::ROBOT
+                          : check      ? Verdict::BOTH
+                                       : Verdict::OPERATOR);
 }
 
 const Reading* StepData::GetReading() const {
@@ -382,6 +415,30 @@ std::vector<Page> AllPages(const Checklist& list) {
     }
   }
   return pages;
+}
+
+void OwnMotions(const Checklist& list) {
+  const auto& data = Access::Data(list);
+  for (const auto& step : data.steps) {
+    if (!step->IsRun() || step->owner) {
+      continue;
+    }
+    auto source = step->motion->Source();
+    auto owner = source->NewOwner("Checklist: " + step->title);
+    try {
+      owner->Add(source);
+      if (step->idle) {
+        owner->Add(step->idle->Source());
+        owner->SetIdle(*step->idle->Source());
+      }
+    } catch (const std::invalid_argument& e) {
+      throw ChecklistError(
+          std::format("{}: its command (or idle) can't be used here. Make a "
+                      "new one for the step. {}",
+                      Where(data, *step), e.what()));
+    }
+    step->owner = std::move(owner);
+  }
 }
 
 void CheckWhole(const Checklist& list) {

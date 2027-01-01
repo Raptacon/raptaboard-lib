@@ -1,8 +1,8 @@
 # The API
 
 Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **C++ has
-everything but motors**, and isn't released yet; CI compiles its example too.
+CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **C++ is written
+too**, but isn't released yet; CI compiles its example.
 
 ## The idea
 
@@ -118,6 +118,7 @@ class Robot(commands2.TimedCommandRobot):
 ### C++
 
 ```cpp
+#include <raptaboard/CommandsV2.hpp>
 #include <raptaboard/Raptaboard.hpp>
 
 using namespace raptaboard;
@@ -125,18 +126,22 @@ using namespace raptaboard;
 constexpr auto SETPOINT = "/Tunables/Shooter/setpoint";
 
 Robot::Robot() {
+  const ControllerButton a{0, Button::FACE_DOWN};
   auto speed = rb.Publish("Shooter/speed", [this] { return shooter.GetSpeed(); }, {.unit = "rpm"});
 
   Page page{"flywheel", "Flywheel"};
   page.Row(Graph({speed, Line(SETPOINT, "Wanted")}, {.title = "Speed", .size = {6, 3}}), Gauge(speed, 0, 6000));
   page.Row(Slider(SETPOINT, 0, 6000));
   page.Deck(Step(SETPOINT, 100), Step(SETPOINT, -100));
+  page.Control("Spin at the setpoint", shooter.FollowSetpoint(), a, 60_s);
 
-  Checklist list{"after-match", "After match", {.when = When::MATCH, .page = page}};
+  Checklist list{"after-match", "After match", {.when = When::MATCH}};
   list.Confirm("look", "Nothing loose or bent");
   list.Enter("battery", "Battery's resting voltage", {.unit = "V", .low = 0, .high = 15});
   list.Watch("beam", "Block the feeder's beam", BeamBreak([this] { return feeder.IsBlocked(); }),
              {.ask = "Does it show broken?"});
+  list.Run("spin", "Spin to 2000 rpm", shooter.SpinAt(2000), a, 5_s,
+           {.check = Within([this] { return shooter.GetSpeed(); }, 2000, 50), .page = page});
 
   rb.Add(page);
   rb.Add(list);
@@ -144,11 +149,12 @@ Robot::Robot() {
 }
 
 void Robot::RobotPeriodic() {
+  wpi::cmd::CommandScheduler::GetInstance().Run();
   rb.Update();
 }
 ```
 
-Here `rb` is a `Raptaboard` in the robot's class. Still to come: `page.Control(...)` and `list.Run(...)`, for motors.
+Here `rb` is a `Raptaboard` in the robot's class. Declare it after the subsystems.
 
 A `Page` or `Checklist` can be copied, and the copy is the same page: no `std::move`, pointers or references to think about.
 
@@ -253,6 +259,7 @@ There the controller is its number, or one such as a `Gamepad`. A command contro
 In C++ it's any of them, command controllers too:
 
 ```cpp
+const ControllerButton a{driver, Button::FACE_DOWN, {.name = "driver"}};
 page.Hint("Run the intake", Button::FACE_RIGHT, driver, {.how = How::HOLD, .name = "driver"});
 ```
 
@@ -321,13 +328,13 @@ use this library whichever dashboard is open.
 - while the step or page is up, nothing else can use its subsystems.
 
 The last one needs a command framework, so motors come from a separate part: `commandsv2` in Java, `CommandsV2.hpp` in
-C++. `motion(command)` hands a command to the library. Python takes the command itself. A project without Commands v2 can use everything else.
+C++. In Java `motion(command)` hands a command to the library. Python and C++ take the command itself. A project without Commands v2 can use everything else.
 
-| | Python | Java |
-| --- | --- | --- |
-| One press starts it, the next stops it | `toggle=True` | `.toggle()` on the step or control |
-| Something that runs while the button isn't held, such as an arm's hold | `idle=command`, `page.idle(command)` | `.idle(motion(command))`, `page.idle(motion(command))` |
-| Keep other subsystems still too, as many as needed | `also_own=[intake, arm]` | `motion(command, intake, arm)` |
+| | Python | Java | C++ |
+| --- | --- | --- | --- |
+| One press starts it, the next stops it | `toggle=True` | `.toggle()` on the step or control | `{.toggle = true}` |
+| Something that runs while the button isn't held, such as an arm's hold | `idle=command`, `page.idle(command)` | `.idle(motion(command))`, `page.idle(motion(command))` | `{.idle = command}`, `page.Idle(command)` |
+| Keep other subsystems still too, as many as needed | `also_own=[intake, arm]` | `motion(command, intake, arm)` | `Motion(command, &intake, &arm)` |
 
 A step or page takes over only its commands' own subsystems. **Every other subsystem goes on as your robot code has it in Utility mode,** with its default
 command, so a stick that moves one still does. Name it as above to keep it still, or let your sticks and buttons work only in Teleop.

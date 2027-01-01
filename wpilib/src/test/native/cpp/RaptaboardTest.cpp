@@ -165,9 +165,11 @@ TEST_CASE_METHOD(Running,
   rb.Update();
   m_speed = 2;
   rb.Update();
-  CHECK(calls == 1);
+  CHECK(calls == 2);  // once for each part that needs the time
   CHECK(Alerts() == std::vector<std::string>{
                         "Checklists stopped until the robot's code restarts: "
+                        "no clock",
+                        "Page buttons stopped until the robot's code restarts: "
                         "no clock"});
   CHECK(Shown("/Telemetry/speed") == 2);
 }

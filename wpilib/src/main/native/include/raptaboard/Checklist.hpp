@@ -9,6 +9,8 @@
 #include <wpi/units/time.hpp>
 
 #include "raptaboard/Checks.hpp"
+#include "raptaboard/Controllers.hpp"
+#include "raptaboard/Motion.hpp"
 #include "raptaboard/Page.hpp"
 
 namespace raptaboard {
@@ -82,6 +84,33 @@ struct WatchOptions {
   std::optional<Page> page{};
 };
 
+/// What a step that runs motors can have. It needs a check or a question.
+struct RunOptions {
+  /// How the robot decides, looking only while the motors run. Left out, the
+  /// operator decides once they've let go.
+  std::optional<Check> check{};
+  /// A question for the operator. With one, the motors run on after the check
+  /// has passed, for as long as the button is held, so there's time to look.
+  std::string ask{};
+  /// One press starts the motors and the next stops them, for when a person
+  /// can't hold the button and do the step too. Disabling the robot stops them
+  /// too.
+  bool toggle = false;
+  /// Runs while the button isn't held. An arm needs one that holds it up, as
+  /// its default command is off.
+  std::optional<Motion> idle{};
+  /// Usually BOTH with a check and a question, and otherwise who has one.
+  std::optional<Verdict> verdict{};
+  /// Whether it waits for Next once it has passed.
+  std::optional<bool> acknowledge{};
+  std::string text{};
+  std::vector<std::string> live{};
+  /// Instead of the widget that shows what the check reads.
+  std::optional<std::vector<Widget>> widgets{};
+  std::vector<std::string> skipReasons{};
+  std::optional<Page> page{};
+};
+
 /// What another checklist, as a step, can have. Its options are
 /// ConfirmOptions' own.
 using SublistOptions = ConfirmOptions;
@@ -118,6 +147,24 @@ class Checklist {
   /// A step that the robot decides by itself, by looking at its sensors.
   void Watch(std::string_view id, std::string_view title, const Check& check,
              const WatchOptions& options = {});
+
+  /**
+   * A step that runs motors while a person holds a controller button.
+   *
+   * They run only while the robot is enabled in Utility mode with no FMS, and
+   * stop when the button is let go, the check has decided, or the time is up.
+   *
+   * @param id its short name, used once in its list
+   * @param title what to do, in a few words
+   * @param motion the command, made for this step only. Ending it must stop the
+   * motors
+   * @param button the button to hold
+   * @param limit the longest it may run at a time; 600 s at most
+   * @param options its check or its question, and what's different from usual
+   */
+  void Run(std::string_view id, std::string_view title, const Motion& motion,
+           const ControllerButton& button, wpi::units::second_t limit,
+           const RunOptions& options);
 
   /// Another checklist as a step. Steps added to that one later count too.
   void Sublist(const Checklist& checklist, const SublistOptions& options = {});

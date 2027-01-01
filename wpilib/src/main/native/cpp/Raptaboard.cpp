@@ -51,6 +51,12 @@ void Failures::Tell(const std::string& about, const std::string& text) {
 
 void Failures::Clear(const std::string& about) { m_alerts.erase(about); }
 
+void Failures::Check(const MotorOwner& owner) const {
+  if (auto failure = owner.Failure(); failure && m_strict) {
+    std::rethrow_exception(failure);
+  }
+}
+
 std::string Values::Add(std::string_view name,
                         std::function<void(std::string_view)> send,
                         const PublishOptions& options) {
@@ -192,8 +198,10 @@ class Raptaboard::Impl {
         m_values{m_failures},
         m_menus{nt},
         m_elastic{nt},
+        m_pageMotors{m_failures},
         m_checklists{nt, code, m_failures,
-                     [this](const Page& page) { Add(page); }},
+                     [this](const Page& page) { Add(page); },
+                     [this] { m_pageMotors.GiveWay(); }},
         m_deck{nt.GetStringTopic("/raptaboard/Deck/SelectedTab")
                    .Publish({.sendAll = true, .keepDuplicates = true})},
         m_format{nt.GetIntegerTopic("/raptaboard/Format").Publish()},
@@ -223,6 +231,7 @@ class Raptaboard::Impl {
                   .first;
     }
     there->second.topic.Set(text);
+    Access::Data(page).isAdded = true;
   }
 
   bool Has(const Page& page) const {
@@ -233,6 +242,7 @@ class Raptaboard::Impl {
   void Remove(const Page& page) {
     if (Has(page)) {
       m_pages.erase(page.Id());
+      Access::Data(page).isAdded = false;
     }
   }
 
@@ -248,8 +258,9 @@ class Raptaboard::Impl {
 
   void Update() {
     Part("Values", [this] { m_values.Update(); });
+    // Before the pages, whose buttons give way to a checklist's step.
     Part("Checklists", [this] { m_checklists.Update(m_clock()); });
-    Part("Page buttons", [this] { ShowPageState(); });
+    Part("Page buttons", [this] { ShowPageState(m_clock()); });
   }
 
   wpi::nt::NetworkTableInstance m_nt;
@@ -258,6 +269,7 @@ class Raptaboard::Impl {
   detail::Values m_values;
   detail::MenuBar m_menus;
   detail::ElasticSender m_elastic;
+  detail::PageMotors m_pageMotors;
   detail::ChecklistRunner m_checklists;
   wpi::nt::StringPublisher m_deck;
 
@@ -270,10 +282,11 @@ class Raptaboard::Impl {
     wpi::nt::StringPublisher topic;
   };
 
-  /// Which of the open page's buttons are in use.
-  void ShowPageState() {
-    auto state = detail::Object();
-    if (auto page = OpenPage()) {
+  /// Runs the open page's controls, and says which of its hints are in use.
+  void ShowPageState(wpi::units::second_t now) {
+    auto page = OpenPage();
+    auto state = m_pageMotors.Look(page, now);
+    if (page) {
       if (auto pressed = Access::Data(*page).HintsInUse(); !pressed.empty()) {
         state["page"] = page->Id();
         state["pressed"] = pressed;
@@ -296,11 +309,15 @@ class Raptaboard::Impl {
       if (m_failures.IsStrict()) {
         throw;
       }
+      // Not tried again until the code restarts, as motors would start and stop
+      // with each try.
       m_stopped.insert(name);
       m_failures.Tell(
           "part " + name,
           std::format("{} stopped until the robot's code restarts: {}", name,
                       detail::Words(std::current_exception())));
+      m_checklists.Release();
+      m_pageMotors.Release();
     }
   }
 
