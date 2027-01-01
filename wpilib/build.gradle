@@ -56,10 +56,20 @@ dependencies {
     testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:$quickbufVersion"
 }
 
+// raptaboard's list of widgets, which checks the names in pages. Every language uses the one file.
+processResources {
+    from('../python/raptaboardlib/catalog.json') {
+        into 'io/github/raptacon/raptaboard'
+    }
+}
+
 // Set up java tests
 test {
     useJUnitPlatform()
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    // The tests that every language shares.
+    systemProperty 'raptaboard.conformance', file('../conformance').path
+    inputs.dir '../conformance'
     testLogging {
         events "failed"
         exceptionFormat = "full"

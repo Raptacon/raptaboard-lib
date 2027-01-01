@@ -1,0 +1,1115 @@
+{
+ "/raptaboard/Checklists/Lists/after-match": {
+  "id": "after-match",
+  "title": "After a match",
+  "when": "match",
+  "page": "widgets",
+  "version": "3",
+  "skip_reasons": [
+   "Not testable in current location",
+   "Not enough time",
+   "Checked by hand",
+   "Part isn't installed",
+   "Waiting for a repair",
+   "Doesn't apply today"
+  ],
+  "steps": [
+   {
+    "id": "look",
+    "kind": "confirm",
+    "title": "Nothing loose",
+    "text": "Walk round it.",
+    "live": [
+     "/a/b"
+    ],
+    "skip_reasons": [
+     "Too dark",
+     "Not testable in current location",
+     "Not enough time",
+     "Checked by hand",
+     "Part isn't installed",
+     "Waiting for a repair",
+     "Doesn't apply today"
+    ]
+   },
+   {
+    "id": "graph",
+    "kind": "confirm",
+    "title": "Look at it",
+    "widgets": [
+     {
+      "title": "b",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 512.0,
+      "height": 384.0,
+      "type": "Graph",
+      "properties": {
+       "history_kept": 300.0,
+       "topic": "/a/b",
+       "period": 0.06,
+       "data_type": "double",
+       "time_displayed": 5.0
+      }
+     },
+     {
+      "title": "on",
+      "x": 512.0,
+      "y": 0.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Boolean Box",
+      "properties": {
+       "topic": "/a/on",
+       "period": 0.06,
+       "data_type": "boolean"
+      }
+     }
+    ]
+   },
+   {
+    "id": "battery",
+    "kind": "enter",
+    "title": "Battery's voltage",
+    "unit": "V",
+    "min": 0,
+    "max": 15,
+    "value": "number"
+   },
+   {
+    "id": "tires",
+    "kind": "enter",
+    "title": "Wear",
+    "value": "choice",
+    "choices": [
+     "Good",
+     "Worn"
+    ]
+   },
+   {
+    "id": "notes",
+    "kind": "enter",
+    "title": "Notes",
+    "value": "text"
+   },
+   {
+    "id": "feeder",
+    "kind": "list",
+    "title": "Feeder",
+    "text": "On blocks.",
+    "list": "feeder",
+    "skip_reasons": [
+     "Not now",
+     "Feeder is off",
+     "Not testable in current location",
+     "Not enough time",
+     "Checked by hand",
+     "Part isn't installed",
+     "Waiting for a repair",
+     "Doesn't apply today"
+    ]
+   }
+  ],
+  "code": "main @ 4a40603"
+ },
+ "/raptaboard/Checklists/Lists/feeder": {
+  "id": "feeder",
+  "title": "Feeder",
+  "when": "repair",
+  "text": "On blocks.",
+  "skip_reasons": [
+   "Feeder is off",
+   "Not testable in current location",
+   "Not enough time",
+   "Checked by hand",
+   "Part isn't installed",
+   "Waiting for a repair",
+   "Doesn't apply today"
+  ],
+  "steps": [
+   {
+    "id": "beam",
+    "kind": "watch",
+    "title": "Block the beam",
+    "widgets": [
+     {
+      "title": "Beam",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Boolean Box",
+      "properties": {
+       "topic": "/raptaboard/Checklists/Readings/feeder/beam",
+       "period": 0.06,
+       "data_type": "boolean",
+       "show_text": true,
+       "true_text": "broken",
+       "false_text": "clear",
+       "true_color": 4294947584,
+       "false_color": 4282532418,
+       "true_text_color": 4278190080,
+       "false_text_color": 4294967295,
+       "font_size": 32.0
+      }
+     }
+    ],
+    "verdict": "both",
+    "ask": "Does it show broken?",
+    "acknowledge": true,
+    "limit_s": 30
+   },
+   {
+    "id": "switch",
+    "kind": "watch",
+    "title": "Press the switch",
+    "text": "The lower one.",
+    "widgets": [
+     {
+      "title": "Switch",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Boolean Box",
+      "properties": {
+       "topic": "/raptaboard/Checklists/Readings/feeder/switch",
+       "period": 0.06,
+       "data_type": "boolean",
+       "show_text": true,
+       "true_text": "pressed",
+       "false_text": "released",
+       "true_color": 4294947584,
+       "false_color": 4282532418,
+       "true_text_color": 4278190080,
+       "false_text_color": 4294967295,
+       "font_size": 32.0
+      }
+     }
+    ]
+   },
+   {
+    "id": "turn",
+    "kind": "watch",
+    "title": "Turn the wheel",
+    "widgets": [
+     {
+      "title": "Moved",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/raptaboard/Checklists/Readings/feeder/turn",
+       "period": 0.06,
+       "data_type": "double",
+       "decimal_places": 2,
+       "font_size": 32.0,
+       "unit": "turns",
+       "show_unit": true
+      }
+     }
+    ],
+    "page": "widgets",
+    "acknowledge": true
+   },
+   {
+    "id": "volts",
+    "kind": "watch",
+    "title": "Battery",
+    "widgets": [
+     {
+      "title": "volts",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 512.0,
+      "height": 384.0,
+      "type": "Graph",
+      "properties": {
+       "history_kept": 300.0,
+       "topic": "/a/volts",
+       "period": 0.06,
+       "data_type": "double",
+       "time_displayed": 75.5
+      }
+     }
+    ],
+    "acknowledge": true,
+    "limit_s": 60.5
+   },
+   {
+    "id": "camera",
+    "kind": "watch",
+    "title": "Plug it in",
+    "verdict": "operator",
+    "ask": "Is it sharp?"
+   }
+  ],
+  "code": "main @ 4a40603"
+ },
+ "/raptaboard/Menus/auto-mode": {
+  "id": "auto-mode",
+  "title": "Auto mode",
+  "kind": "choices",
+  "topic": "/Tunables/Auto",
+  "row": 3,
+  "order": 0,
+  "hint": "What autonomous runs"
+ },
+ "/raptaboard/Menus/code": {
+  "id": "code",
+  "title": "Code",
+  "kind": "info",
+  "topic": "/Telemetry/Code/version",
+  "row": 1,
+  "order": 2,
+  "warn": true
+ },
+ "/raptaboard/Menus/slow": {
+  "id": "slow",
+  "title": "Slow",
+  "kind": "checkbox",
+  "topic": "/Tunables/Slow",
+  "row": 3,
+  "order": 1
+ },
+ "/raptaboard/Pages/keys": {
+  "id": "keys",
+  "title": "Keys and hints",
+  "tab": {
+   "name": "Keys and hints",
+   "grid_layout": {
+    "layouts": [],
+    "containers": [
+     {
+      "title": "Keys",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Label",
+      "properties": {}
+     }
+    ]
+   }
+  },
+  "decks": [
+   {
+    "name": "Deck: Keys and hints (mk2)",
+    "grid_layout": {
+     "layouts": [],
+     "containers": [
+      {
+       "title": "Slow",
+       "x": 0.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 1000
+        }
+       }
+      },
+      {
+       "title": "Fast",
+       "x": 128.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 4000
+        }
+       }
+      },
+      {
+       "title": "+100",
+       "x": 256.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": 100,
+         "min": 0,
+         "max": 6000
+        }
+       }
+      },
+      {
+       "title": "-0.5",
+       "x": 384.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": -0.5
+        }
+       }
+      },
+      {
+       "title": "Go",
+       "x": 512.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "set",
+         "topic": "/a/go",
+         "value": true
+        }
+       }
+      },
+      {
+       "title": "on",
+       "x": 0.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Boolean Box",
+       "properties": {
+        "topic": "/a/on",
+        "period": 0.06,
+        "data_type": "boolean",
+        "deck_action": {
+         "kind": "toggle",
+         "topic": "/a/on"
+        }
+       }
+      },
+      {
+       "title": "speed",
+       "x": 128.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Radial Gauge",
+       "properties": {
+        "topic": "/Telemetry/Flywheel/speed",
+        "period": 0.06,
+        "data_type": "double",
+        "min_value": 0,
+        "max_value": 6000
+       }
+      },
+      {
+       "title": "speed",
+       "x": 256.0,
+       "y": 128.0,
+       "width": 256.0,
+       "height": 256.0,
+       "type": "Radial Gauge",
+       "properties": {
+        "topic": "/Telemetry/Flywheel/speed",
+        "period": 0.06,
+        "data_type": "double",
+        "min_value": 0,
+        "max_value": 6000
+       }
+      }
+     ]
+    },
+    "deck": {
+     "model": "mk2"
+    }
+   },
+   {
+    "name": "Deck: Keys and hints (mini)",
+    "grid_layout": {
+     "layouts": [],
+     "containers": [
+      {
+       "title": "Slow",
+       "x": 0.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 1000
+        }
+       }
+      },
+      {
+       "title": "Fast",
+       "x": 128.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 4000
+        }
+       }
+      },
+      {
+       "title": "+100",
+       "x": 256.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": 100,
+         "min": 0,
+         "max": 6000
+        }
+       }
+      },
+      {
+       "title": "-0.5",
+       "x": 0.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": -0.5
+        }
+       }
+      },
+      {
+       "title": "Go",
+       "x": 128.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "set",
+         "topic": "/a/go",
+         "value": true
+        }
+       }
+      },
+      {
+       "title": "on",
+       "x": 256.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Boolean Box",
+       "properties": {
+        "topic": "/a/on",
+        "period": 0.06,
+        "data_type": "boolean",
+        "deck_action": {
+         "kind": "toggle",
+         "topic": "/a/on"
+        }
+       }
+      }
+     ]
+    },
+    "deck": {
+     "model": "mini"
+    }
+   },
+   {
+    "name": "Deck: Keys and hints (xl)",
+    "grid_layout": {
+     "layouts": [],
+     "containers": [
+      {
+       "title": "Slow",
+       "x": 0.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 1000
+        }
+       }
+      },
+      {
+       "title": "Fast",
+       "x": 128.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "radio",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "value": 4000
+        }
+       }
+      },
+      {
+       "title": "+100",
+       "x": 256.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": 100,
+         "min": 0,
+         "max": 6000
+        }
+       }
+      },
+      {
+       "title": "-0.5",
+       "x": 384.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "step",
+         "topic": "/Tunables/Flywheel/setpoint",
+         "by": -0.5
+        }
+       }
+      },
+      {
+       "title": "Go",
+       "x": 512.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {
+        "deck_action": {
+         "kind": "set",
+         "topic": "/a/go",
+         "value": true
+        }
+       }
+      },
+      {
+       "title": "on",
+       "x": 640.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Boolean Box",
+       "properties": {
+        "topic": "/a/on",
+        "period": 0.06,
+        "data_type": "boolean",
+        "deck_action": {
+         "kind": "toggle",
+         "topic": "/a/on"
+        }
+       }
+      },
+      {
+       "title": "speed",
+       "x": 768.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Radial Gauge",
+       "properties": {
+        "topic": "/Telemetry/Flywheel/speed",
+        "period": 0.06,
+        "data_type": "double",
+        "min_value": 0,
+        "max_value": 6000
+       }
+      },
+      {
+       "title": "speed",
+       "x": 0.0,
+       "y": 128.0,
+       "width": 256.0,
+       "height": 256.0,
+       "type": "Radial Gauge",
+       "properties": {
+        "topic": "/Telemetry/Flywheel/speed",
+        "period": 0.06,
+        "data_type": "double",
+        "min_value": 0,
+        "max_value": 6000
+       }
+      }
+     ]
+    },
+    "deck": {
+     "model": "xl"
+    }
+   },
+   {
+    "name": "Deck: Keys and hints (neo)",
+    "grid_layout": {
+     "layouts": [],
+     "containers": [
+      {
+       "title": "hold",
+       "x": 128.0,
+       "y": 128.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Boolean Box",
+       "properties": {
+        "topic": "/a/hold",
+        "period": 0.06,
+        "data_type": "boolean",
+        "deck_action": {
+         "kind": "momentary",
+         "topic": "/a/hold"
+        }
+       }
+      },
+      {
+       "title": "First",
+       "x": 0.0,
+       "y": 0.0,
+       "width": 128.0,
+       "height": 128.0,
+       "type": "Label",
+       "properties": {}
+      }
+     ]
+    },
+    "deck": {
+     "model": "neo"
+    }
+   }
+  ],
+  "controls": [
+   {
+    "title": "Run the intake",
+    "hint": true,
+    "control": "hold",
+    "controller": {
+     "button": "face_right",
+     "label": "B",
+     "name": "mechanisms",
+     "port": 1
+    }
+   },
+   {
+    "title": "Drive",
+    "hint": true,
+    "control": "move",
+    "controller": {
+     "button": "left_stick_move",
+     "label": "Left stick",
+     "port": 0
+    }
+   },
+   {
+    "title": "Shoot",
+    "hint": true,
+    "control": "hold",
+    "controller": {
+     "button": "right_trigger",
+     "label": "R2",
+     "port": 0
+    }
+   }
+  ]
+ },
+ "/raptaboard/Pages/widgets": {
+  "id": "widgets",
+  "title": "Every widget",
+  "tab": {
+   "name": "Every widget",
+   "grid_layout": {
+    "layouts": [],
+    "containers": [
+     {
+      "title": "Speed",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 768.0,
+      "height": 384.0,
+      "type": "Graph",
+      "properties": {
+       "topic": "/Telemetry/Flywheel/speed",
+       "period": 0.06,
+       "data_type": "double",
+       "time_displayed": 10.0,
+       "series": [
+        {
+         "topic": "/Tunables/Flywheel/setpoint",
+         "data_type": "double",
+         "name": "Wanted",
+         "color": 4294936576
+        },
+        {
+         "topic": "/a/b",
+         "data_type": "double"
+        }
+       ]
+      }
+     },
+     {
+      "title": "speed",
+      "x": 0.0,
+      "y": 384.0,
+      "width": 512.0,
+      "height": 384.0,
+      "type": "Graph",
+      "properties": {
+       "topic": "/Telemetry/Flywheel/speed",
+       "period": 0.06,
+       "data_type": "double"
+      }
+     },
+     {
+      "title": "speed",
+      "x": 512.0,
+      "y": 384.0,
+      "width": 256.0,
+      "height": 256.0,
+      "type": "Radial Gauge",
+      "properties": {
+       "topic": "/Telemetry/Flywheel/speed",
+       "period": 0.06,
+       "data_type": "double",
+       "min_value": 0,
+       "max_value": 6000
+      }
+     },
+     {
+      "title": "setpoint",
+      "x": 768.0,
+      "y": 384.0,
+      "width": 384.0,
+      "height": 128.0,
+      "type": "Number Slider",
+      "properties": {
+       "topic": "/Tunables/Flywheel/setpoint",
+       "period": 0.06,
+       "data_type": "double",
+       "min_value": 0,
+       "max_value": 6000,
+       "step": 50
+      }
+     },
+     {
+      "title": "Hands clear",
+      "x": 0.0,
+      "y": 768.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Label",
+      "properties": {
+       "background_color": 4280435814
+      }
+     },
+     {
+      "title": "mode",
+      "x": 256.0,
+      "y": 768.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/Telemetry/mode",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "count",
+      "x": 512.0,
+      "y": 768.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/a/count",
+       "period": 0.06,
+       "data_type": "double",
+       "decimal_places": 0
+      }
+     },
+     {
+      "title": "angle",
+      "x": 0.0,
+      "y": 896.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/a/angle",
+       "period": 0.06,
+       "data_type": "double",
+       "decimal_places": 1,
+       "unit": "rad",
+       "show_unit": true,
+       "convert": {
+        "from": "rad",
+        "to": "deg"
+       }
+      }
+     },
+     {
+      "title": "Battery",
+      "x": 256.0,
+      "y": 896.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/a/volts",
+       "period": 0.06,
+       "data_type": "double",
+       "decimal_places": 2,
+       "unit": "V",
+       "show_unit": true
+      }
+     },
+     {
+      "title": "on",
+      "x": 0.0,
+      "y": 1024.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Boolean Box",
+      "properties": {
+       "topic": "/a/on",
+       "period": 0.06,
+       "data_type": "boolean"
+      }
+     },
+     {
+      "title": "on",
+      "x": 128.0,
+      "y": 1024.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Toggle Switch",
+      "properties": {
+       "topic": "/a/on",
+       "period": 0.06,
+       "data_type": "boolean"
+      }
+     },
+     {
+      "title": "on",
+      "x": 256.0,
+      "y": 1024.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Toggle Button",
+      "properties": {
+       "topic": "/a/on",
+       "period": 0.06,
+       "data_type": "boolean"
+      }
+     },
+     {
+      "title": "yaw",
+      "x": 384.0,
+      "y": 1024.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Gyro",
+      "properties": {
+       "topic": "/a/yaw",
+       "period": 0.06,
+       "data_type": "double",
+       "counter_clockwise_positive": true
+      }
+     },
+     {
+      "title": "selected",
+      "x": 512.0,
+      "y": 1024.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Text Display",
+      "properties": {
+       "topic": "/a/selected/tune",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "offsets",
+      "x": 0.0,
+      "y": 1152.0,
+      "width": 512.0,
+      "height": 256.0,
+      "type": "Table",
+      "properties": {
+       "topic": "/a/offsets",
+       "period": 0.06,
+       "data_type": "string"
+      }
+     },
+     {
+      "title": "poses",
+      "x": 512.0,
+      "y": 1152.0,
+      "width": 512.0,
+      "height": 256.0,
+      "type": "Table",
+      "properties": {
+       "topic": "/a/poses",
+       "period": 0.06,
+       "data_type": "struct:Pose2d[]"
+      }
+     },
+     {
+      "title": "pid",
+      "x": 1024.0,
+      "y": 1152.0,
+      "width": 512.0,
+      "height": 256.0,
+      "type": "PIDController",
+      "properties": {
+       "topic": "/Tunables/pid",
+       "period": 0.06,
+       "allow_control": false
+      }
+     },
+     {
+      "title": "run",
+      "x": 1536.0,
+      "y": 1152.0,
+      "width": 256.0,
+      "height": 128.0,
+      "type": "Command",
+      "properties": {
+       "topic": "/Tunables/run",
+       "period": 0.06,
+       "allow_control": false
+      }
+     },
+     {
+      "title": "Front Camera",
+      "x": 0.0,
+      "y": 1408.0,
+      "width": 512.0,
+      "height": 384.0,
+      "type": "Camera Stream",
+      "properties": {
+       "topic": "/CameraPublisher/Front Camera",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "pose",
+      "x": 512.0,
+      "y": 1408.0,
+      "width": 768.0,
+      "height": 384.0,
+      "type": "Field",
+      "properties": {
+       "topic": "/Telemetry/pose",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "Alerts",
+      "x": 1280.0,
+      "y": 1408.0,
+      "width": 512.0,
+      "height": 256.0,
+      "type": "Alerts",
+      "properties": {
+       "topic": "/Telemetry/Alerts",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "drive",
+      "x": 0.0,
+      "y": 1792.0,
+      "width": 384.0,
+      "height": 384.0,
+      "type": "SwerveDrive",
+      "properties": {
+       "topic": "/a/drive",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "arm",
+      "x": 384.0,
+      "y": 1792.0,
+      "width": 384.0,
+      "height": 384.0,
+      "type": "Mechanism2d",
+      "properties": {
+       "topic": "/a/arm",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "ds",
+      "x": 768.0,
+      "y": 1792.0,
+      "width": 384.0,
+      "height": 256.0,
+      "type": "Driver Station",
+      "properties": {
+       "topic": "/a/ds",
+       "period": 0.06
+      }
+     },
+     {
+      "title": "volts",
+      "x": 0.0,
+      "y": 2176.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Battery",
+      "properties": {
+       "topic": "/Telemetry/volts",
+       "period": 0.06,
+       "low_below": 11.0
+      }
+     },
+     {
+      "title": "far",
+      "x": 2560.0,
+      "y": 192.0,
+      "width": 128.0,
+      "height": 128.0,
+      "type": "Boolean Box",
+      "properties": {
+       "topic": "/a/far",
+       "period": 0.06,
+       "data_type": "boolean"
+      }
+     }
+    ]
+   }
+  }
+ }
+}
