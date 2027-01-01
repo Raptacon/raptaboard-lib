@@ -338,7 +338,7 @@ class Page:
         return [page, *decks]
 
     def to_dict(self) -> dict[str, Any]:
-        """The page as the dashboard gets it (raptaboard's ``schemas/checkout/page.schema.json``)."""
+        """The page as the dashboard gets it (raptaboard's ``schemas/robot/page.schema.json``)."""
         tab, *decks = self.tabs()
         page: dict[str, Any] = {"id": self.id, "title": self.title, "tab": tab}
         if decks:

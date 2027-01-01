@@ -20,7 +20,7 @@ import org.wpilib.networktables.StringSubscriber;
  * docs/checklists.md describes the topics.
  *
  * <p>raptaboard keeps the lists and the run, so a checklist goes on while the robot is off. The robot does what only it
- * can: it looks at the sensors of the step that's open.
+ * can: it looks at the sensors of the step that's open, and runs its motors.
  */
 final class ChecklistRunner {
   /** Where what a check reads is published, under its list's id and its step's. */
@@ -33,6 +33,7 @@ final class ChecklistRunner {
   private final String m_code;
   private final Failures m_failures;
   private final Consumer<Page> m_addPage;
+  private final StepMotors m_motors;
   private final Map<String, Checklist> m_lists = new HashMap<>();
   private final Map<String, StringPublisher> m_published = new HashMap<>();
   private final Map<String, String> m_sent = new HashMap<>();
@@ -50,11 +51,12 @@ final class ChecklistRunner {
   /** The step that's open, or null if none is or the robot doesn't have it. */
   private OpenStep m_open;
 
-  ChecklistRunner(NetworkTableInstance nt, String code, Failures failures, Consumer<Page> addPage) {
+  ChecklistRunner(NetworkTableInstance nt, String code, Failures failures, Consumer<Page> addPage, Runnable giveWay) {
     m_nt = nt;
     m_code = code;
     m_failures = failures;
     m_addPage = addPage;
+    m_motors = new StepMotors(failures, giveWay);
     m_runTopic = nt.getStringTopic("/raptaboard/Checklists/Run").subscribeEx("json", "");
     m_offer = nt.getStringTopic("/raptaboard/Checklists/Offer").publish();
     m_offer.set("");
@@ -74,6 +76,13 @@ final class ChecklistRunner {
         shown.put("code", m_code);
       }
       texts.put(list.m_id, Json.write(shown));
+    }
+    for (var list : lists) {
+      for (var step : list.m_steps) {
+        if (step instanceof Step.Run run) {
+          run.own(list);
+        }
+      }
     }
     checklist.pages().forEach(m_addPage);
     lists.forEach(list -> m_lists.put(list.m_id, list));
@@ -99,7 +108,8 @@ final class ChecklistRunner {
     readRun(now);
     if (m_open != null) {
       var step = m_open.m_step;
-      m_open.update(now, Boolean.TRUE.equals(m_run.get("answered")));
+      var hands = step instanceof Step.Run run ? m_motors.look(run) : null;
+      m_open.update(now, Boolean.TRUE.equals(m_run.get("answered")), hands);
       showReading(step);
       var about = "step " + step.m_id;
       if (!m_open.m_error.isEmpty()) {
@@ -108,7 +118,14 @@ final class ChecklistRunner {
         m_failures.clear(about);
       }
     }
+    // Until the step is closed, also while the operator answers: normal buttons stay off its subsystems.
+    m_motors.follow(m_open != null && m_open.m_step instanceof Step.Run run ? run : null, m_open != null && m_open.isMoving());
     showStep();
+  }
+
+  /** Stops the motors. */
+  void release() {
+    m_motors.release();
   }
 
   private boolean isGoing() {
@@ -152,11 +169,11 @@ final class ChecklistRunner {
   }
 
   /** A list's step, if it has something for the robot to do. */
-  private Step.Watch find(String list, Object id) {
+  private Step.Decided<?> find(String list, Object id) {
     if (m_lists.containsKey(list)) {
       for (var step : m_lists.get(list).m_steps) {
-        if (step.m_id.equals(id) && step instanceof Step.Watch watch) {
-          return watch;
+        if (step.m_id.equals(id) && step instanceof Step.Decided<?> decided) {
+          return decided;
         }
       }
     }
@@ -179,8 +196,8 @@ final class ChecklistRunner {
   }
 
   /** What the step's check reads now, for the widget on the step. */
-  private void showReading(Step.Watch step) {
-    var reading = step.m_check.reading();
+  private void showReading(Step.Decided<?> step) {
+    var reading = step.reading();
     if (reading == null) {
       return;
     }

@@ -80,7 +80,7 @@ class OpenStep:
         return self.phase == "running"
 
     def says(self) -> dict[str, Any]:
-        """How it's going, as raptaboard gets it (its ``schemas/checkout/step.schema.json``)."""
+        """How it's going, as raptaboard gets it (its ``schemas/robot/step.schema.json``)."""
         shown: dict[str, Any] = {"phase": self.phase}
         if self.message:
             shown["message"] = self.message

@@ -53,6 +53,13 @@ class Failures {
     }
   }
 
+  /** In tests and the simulator, stops the program with what a command failed with. On a robot, does nothing. */
+  void check(MotorOwner owner) {
+    if (strict() && owner.failure() != null) {
+      throw owner.failure();
+    }
+  }
+
   /** What an exception says, with its name. */
   static String words(Exception error) {
     var name = error.getClass().getSimpleName();

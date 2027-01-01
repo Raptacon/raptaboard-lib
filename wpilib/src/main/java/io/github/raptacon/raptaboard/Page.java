@@ -1,5 +1,7 @@
 package io.github.raptacon.raptaboard;
 
+import static org.wpilib.units.Units.Seconds;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -13,6 +15,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.wpilib.driverstation.Gamepad;
 import org.wpilib.driverstation.HIDDevice;
+import org.wpilib.units.measure.Time;
 
 /**
  * One tab on the dashboard, with its Stream Deck keys, made by code. {@link Raptaboard#add(Page)} puts it on the
@@ -29,6 +32,9 @@ public final class Page {
   /** One grid cell in a layout file, pixels. */
   private static final double CELL = 128.0;
 
+  /** The longest time limit a control can have, seconds. */
+  private static final double MOST_LIMIT = 600.0;
+
   private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
 
   /** A widget and where its top left corner is, in cells or keys. */
@@ -38,7 +44,16 @@ public final class Page {
   final String m_title;
   final List<Placed> m_placed = new ArrayList<>();
   private final Map<String, List<Placed>> m_decks = new LinkedHashMap<>();
+  final List<Control> m_controls = new ArrayList<>();
+
+  /** Has the controls' subsystems while the page is open. Null if it has none. */
+  MotorOwner m_owner;
+
+  /** Whether it's on the dashboard now. */
+  boolean m_added;
+
   private final List<Hint> m_hints = new ArrayList<>();
+  private boolean m_hasIdle;
 
   /** How big it's drawn, from a file: a percentage or "fit". Null for the usual. */
   private Object m_scale;
@@ -351,12 +366,106 @@ public final class Page {
     return hint;
   }
 
+  /**
+   * Lets a controller button run motors while this page is open in raptaboard.
+   *
+   * <p>This is the ready-made way to run motors from a page, for a test with no buttons of its own. To only say what
+   * buttons you've bound yourself do, use {@link #hint(String, Gamepad.Button, int)}; a page can have both.
+   *
+   * <p>They run only while the robot is enabled in Utility mode with no FMS. They stop when the button is let go, the
+   * time is up, or raptaboard shows something else. <b>Ending the command must stop the motors.</b>
+   *
+   * <p>While the page is open then, it owns the subsystems of all its controls: their default commands and normal
+   * buttons do nothing. One control runs at a time. A checklist's {@code run} step comes first, and the page's controls
+   * wait until it's done.
+   *
+   * @param title what it does, in a few words, such as {@code "Spin at the setpoint"}
+   * @param motion what to run, such as {@code motion(shooter.followSetpoint())}, made for this page only
+   * @param button the button to hold
+   * @param limit the most seconds it may run at a time; 600 at most
+   * @return the control, to make it a {@link Control#toggle}
+   * @throws PageException if something here can't work, or the page is added already
+   */
+  public Control control(String title, Motion motion, ControllerButton button, double limit) {
+    checkNotAdded();
+    if (title.isBlank()) {
+      throw new PageException(m_title + ": a control needs a title.");
+    }
+    var where = m_title + ", control \"" + title + "\"";
+    if (!(limit > 0 && limit <= MOST_LIMIT)) {
+      throw new PageException(
+          where + ": the limit is more than 0 and at most " + Texts.number(MOST_LIMIT) + " s, not " + limit + ".");
+    }
+    for (var other : m_controls) {
+      if (other.m_button.isSameAs(button)) {
+        throw new PageException(where + ": " + button + " is already for \"" + other.m_title + "\".");
+      }
+    }
+    own(where, motion);
+    var control = new Control(this, title.strip(), motion, button, limit);
+    m_controls.add(control);
+    return control;
+  }
+
+  /**
+   * Lets a controller button run motors while this page is open in raptaboard.
+   *
+   * @param title what it does, in a few words
+   * @param motion what to run, made for this page only
+   * @param button the button to hold
+   * @param limit the longest it may run at a time; 600 seconds at most
+   * @return the control, to make it a {@link Control#toggle}
+   * @throws PageException if something here can't work, or the page is added already
+   * @see #control(String, Motion, ControllerButton, double)
+   */
+  public Control control(String title, Motion motion, ControllerButton button, Time limit) {
+    return control(title, motion, button, limit.in(Seconds));
+  }
+
+  /**
+   * Runs something while the page has its controls' subsystems and no button is held. An arm needs one that holds it up,
+   * as its default command is off then.
+   *
+   * @param motion what to run, made for this page only
+   * @return this
+   * @throws PageException if the page has one, is added already, or the command is used elsewhere
+   */
+  public Page idle(Motion motion) {
+    checkNotAdded();
+    var where = m_title + ", idle";
+    if (m_hasIdle) {
+      throw new PageException(where + ": it has one already.");
+    }
+    own(where, motion);
+    m_owner.setIdle(motion);
+    m_hasIdle = true;
+    return this;
+  }
+
+  void checkNotAdded() {
+    if (m_added) {
+      throw new PageException(m_title + ": add its controls before adding it to the dashboard.");
+    }
+  }
+
+  private void own(String where, Motion motion) {
+    if (m_owner == null) {
+      m_owner = motion.newOwner("Page: " + m_title);
+    }
+    try {
+      m_owner.add(motion);
+    } catch (IllegalArgumentException e) {
+      throw new PageException(
+          where + ": its command can't be used here. Make a new one for the page. " + e.getMessage());
+    }
+  }
+
   /** The hints in use now, as places in the page's controls. */
   List<Integer> hintsInUse() {
     var used = new ArrayList<Integer>();
     for (int i = 0; i < m_hints.size(); i++) {
       if (m_hints.get(i).m_inUse.getAsBoolean()) {
-        used.add(i);
+        used.add(m_controls.size() + i);
       }
     }
     return used;
@@ -418,7 +527,7 @@ public final class Page {
     return tab;
   }
 
-  /** The page as the dashboard gets it (raptaboard's schemas/checkout/page.schema.json). */
+  /** The page as the dashboard gets it (raptaboard's schemas/robot/page.schema.json). */
   Map<String, Object> toMap() {
     var page = new LinkedHashMap<String, Object>();
     page.put("id", m_id);
@@ -427,8 +536,11 @@ public final class Page {
     if (!m_decks.isEmpty()) {
       page.put("decks", decks());
     }
-    if (!m_hints.isEmpty()) {
-      page.put("controls", m_hints.stream().map(Hint::toMap).toList());
+    // The hints last: the state counts the others from 0.
+    var controls = new ArrayList<Object>(m_controls.stream().map(Control::toMap).toList());
+    controls.addAll(m_hints.stream().map(Hint::toMap).toList());
+    if (!controls.isEmpty()) {
+      page.put("controls", controls);
     }
     return page;
   }

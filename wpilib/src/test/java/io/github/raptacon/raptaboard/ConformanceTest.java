@@ -1,5 +1,7 @@
 package io.github.raptacon.raptaboard;
 
+import static io.github.raptacon.raptaboard.Widgets.label;
+import static io.github.raptacon.raptaboard.commandsv2.Motions.motion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,29 +13,58 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.wpilib.command2.Command;
+import org.wpilib.command2.button.Trigger;
+import org.wpilib.driverstation.Gamepad;
+import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.StringPublisher;
+import org.wpilib.simulation.DriverStationSim;
 
 /**
  * Plays the shared tests in {@code conformance/}, which say what the library does in every language. Its README
- * explains them. Only {@code checks.json} so far: {@code motors.json} needs steps that run motors.
+ * explains them. A case with both a step and a page runs twice.
  */
 // Tests written by Claude.
-class ConformanceTest extends Tables {
-  private static final double LOOP = 0.02;
+class ConformanceTest extends MotorTables {
   private static final double SETTLED = 0.1;
   private static final double LAST = 0.5;
-  private static final Set<String> INPUTS = Set.of("sensor", "open", "dashboard", "answered", "updates");
+  private static final Set<String> ABOUT =
+      Set.of("command", "check", "sticky", "ask", "limit", "toggle", "idle");
 
   private final Map<String, Object> m_inputs =
-      new HashMap<>(Map.of("sensor", 0L, "open", true, "dashboard", true, "answered", false, "updates", true));
-  private Raptaboard m_rb;
-  private StringPublisher m_run;
+      new HashMap<>(
+          Map.ofEntries(
+              Map.entry("mode", "utility"),
+              Map.entry("enabled", false),
+              Map.entry("fms", false),
+              Map.entry("button", false),
+              Map.entry("plugged_in", true),
+              Map.entry("sensor", 0L),
+              Map.entry("open", true),
+              Map.entry("dashboard", true),
+              Map.entry("answered", false),
+              Map.entry("own_button", false),
+              Map.entry("taken", false),
+              Map.entry("updates", true)));
+  private Mechanism m_mechanism;
+  private boolean m_onPage;
+  private StringPublisher m_topic;
   private int m_turn;
 
   static Stream<Arguments> cases() {
-    var cases = (List<?>) Json.readObject("{\"cases\": " + file("checks.json") + "}").get("cases");
-    return cases.stream().map(each -> (Map<?, ?>) each).map(each -> Arguments.of(each.get("name"), each));
+    return Stream.of("motors", "checks").flatMap(ConformanceTest::cases);
+  }
+
+  private static Stream<Arguments> cases(String file) {
+    var cases = (List<?>) Json.readObject("{\"cases\": " + file(file + ".json") + "}").get("cases");
+    return cases.stream()
+        .map(each -> (Map<?, ?>) each)
+        .flatMap(
+            each ->
+                Stream.of("step", "page")
+                    .filter(each::containsKey)
+                    .map(kind -> Arguments.of(file + ": " + each.get("name"), kind, each)));
   }
 
   private double number() {
@@ -58,33 +89,79 @@ class ConformanceTest extends Tables {
     };
   }
 
+  private static boolean is(Map<?, ?> about, String option) {
+    return Boolean.TRUE.equals(about.get(option));
+  }
+
   private void addStep(Map<?, ?> about) {
-    assertTrue(Set.of("check", "sticky", "ask", "limit").containsAll(about.keySet()), "unknown: " + about);
     var list = new Checklist("test", "Test");
-    var step = list.watch("step", "Step", check(about));
-    if (Boolean.TRUE.equals(about.get("ask"))) {
-      step.ask("Well?");
-    }
-    if (about.get("limit") instanceof Number limit) {
-      step.limit(limit.doubleValue());
+    if (is(about, "command")) {
+      var step = list.run("step", "Step", motion(m_mechanism.go("on")), button(), limit(about));
+      if (about.containsKey("check")) {
+        step.check(check(about));
+      }
+      if (is(about, "ask")) {
+        step.ask("Well?");
+      }
+      if (is(about, "toggle")) {
+        step.toggle();
+      }
+      if (is(about, "idle")) {
+        step.idle(motion(m_mechanism.go("idle")));
+      }
+    } else {
+      var step = list.watch("step", "Step", check(about));
+      if (is(about, "ask")) {
+        step.ask("Well?");
+      }
+      if (about.containsKey("limit")) {
+        step.limit(limit(about));
+      }
     }
     m_rb.add(list);
   }
 
+  private void addPage(Map<?, ?> about) {
+    var page = new Page("test", "Test");
+    page.row(label("Test"));
+    if (is(about, "idle")) {
+      page.idle(motion(m_mechanism.go("idle")));
+    }
+    var control = page.control("On", motion(m_mechanism.go("on")), button(), limit(about));
+    if (is(about, "toggle")) {
+      control.toggle();
+    }
+    m_rb.add(page);
+  }
+
+  private static ControllerButton button() {
+    return ControllerButton.of(0, Gamepad.Button.FACE_DOWN);
+  }
+
+  private static double limit(Map<?, ?> about) {
+    return about.get("limit") instanceof Number limit ? limit.doubleValue() : 5;
+  }
+
   /** What raptaboard sends. */
   private void dashboard() {
-    if (m_inputs.get("dashboard").equals(false)) {
-      if (m_run != null) {
-        m_run.close();
-        m_run = null;
+    if (!is(m_inputs, "dashboard")) {
+      if (m_topic != null) {
+        m_topic.close();
+        m_topic = null;
       }
       return;
     }
-    if (m_run == null) {
-      m_run =
-          m_nt.getStringTopic("/raptaboard/Checklists/Run").publishEx("json", "{}", PubSubOption.SEND_ALL);
+    if (m_topic == null) {
+      m_topic =
+          m_onPage
+              ? m_nt.getStringTopic("/raptaboard/OpenPage").publish(PubSubOption.SEND_ALL)
+              : m_nt.getStringTopic("/raptaboard/Checklists/Run").publishEx("json", "{}", PubSubOption.SEND_ALL);
     }
-    m_run.set(
+    if (m_onPage) {
+      m_topic.set(is(m_inputs, "open") ? "test" : "");
+      return;
+    }
+    m_topic.set(
         Json.write(
             Map.of(
                 "id", "run", "turn", m_turn, "path", List.of("test"), "step", "step",
@@ -97,24 +174,60 @@ class ConformanceTest extends Tables {
       if (name.equals("at") || name.equals("expect")) {
         continue;
       }
-      assertTrue(INPUTS.contains(name), "this runner doesn't know " + name);
+      if (name.equals("cancel_all")) {
+        m_scheduler.cancelAll();
+        continue;
+      }
+      assertTrue(m_inputs.containsKey(name), "this runner doesn't know " + name);
       m_inputs.put(name, input.getValue());
-      if (name.equals("open") && input.getValue().equals(true)) {
+      if (name.equals("open") && is(entry, "open")) {
         m_turn++;
       }
     }
+    DriverStationSim.setRobotMode(
+        switch ((String) m_inputs.get("mode")) {
+          case "utility" -> RobotMode.UTILITY;
+          case "teleop" -> RobotMode.TELEOPERATED;
+          case "auto" -> RobotMode.AUTONOMOUS;
+          default -> throw new IllegalArgumentException("this runner doesn't know " + m_inputs.get("mode"));
+        });
+    DriverStationSim.setEnabled(is(m_inputs, "enabled"));
+    DriverStationSim.setFmsAttached(is(m_inputs, "fms"));
+    plugIn(is(m_inputs, "plugged_in"));
+    press("down", is(m_inputs, "plugged_in") && is(m_inputs, "button"));
+    m_updates = is(m_inputs, "updates");
     dashboard();
+  }
+
+  private Map<String, Object> says() {
+    return read(m_onPage ? "/raptaboard/PageControls" : "/raptaboard/Checklists/Step");
+  }
+
+  private String motor() {
+    return m_mechanism.m_output.equals("stopped") ? "off" : m_mechanism.m_output;
   }
 
   private static double at(Object entry) {
     return ((Number) ((Map<?, ?>) entry).get("at")).doubleValue();
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{0} ({1})")
   @MethodSource("cases")
-  void timeline(String name, Map<?, ?> about) {
+  void timeline(String name, String kind, Map<?, ?> about) {
     m_rb = raptaboard();
-    addStep((Map<?, ?>) about.get("step"));
+    m_mechanism = new Mechanism("Mechanism");
+    var refuse = Command.InterruptionBehavior.CANCEL_INCOMING;
+    new Trigger(() -> is(m_inputs, "taken"))
+        .whileTrue(m_mechanism.go("taken").withInterruptBehavior(refuse));
+    new Trigger(() -> is(m_inputs, "own_button")).whileTrue(m_mechanism.go("own_button"));
+    m_onPage = kind.equals("page");
+    var settings = (Map<?, ?>) about.get(kind);
+    assertTrue(ABOUT.containsAll(settings.keySet()), "unknown: " + settings);
+    if (m_onPage) {
+      addPage(settings);
+    } else {
+      addStep(settings);
+    }
     m_turn = 1;
     var timeline = (List<?>) about.get("timeline");
     for (int i = 0; i < timeline.size(); i++) {
@@ -123,14 +236,11 @@ class ConformanceTest extends Tables {
       double end = i + 1 < timeline.size() ? at(timeline.get(i + 1)) : began + LAST;
       apply(entry);
       for (int loop = 1; loop <= Math.round((end - began) / LOOP); loop++) {
-        m_now += LOOP;
-        if (m_inputs.get("updates").equals(true)) {
-          m_rb.update();
-        }
+        loop();
         if (loop * LOOP >= SETTLED - 1e-9 && entry.get("expect") instanceof Map<?, ?> expect) {
-          var says = read("/raptaboard/Checklists/Step");
+          var says = says();
           var found = new HashMap<Object, Object>();
-          expect.keySet().forEach(key -> found.put(key, says.get(key)));
+          expect.keySet().forEach(key -> found.put(key, key.equals("motor") ? motor() : says.get(key)));
           assertEquals(
               plain(expect),
               plain(found),

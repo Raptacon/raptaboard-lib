@@ -6,21 +6,24 @@ import static io.github.raptacon.raptaboard.Checks.pressed;
 import static io.github.raptacon.raptaboard.Checks.seen;
 import static io.github.raptacon.raptaboard.Checks.within;
 import static io.github.raptacon.raptaboard.Widgets.*;
+import static io.github.raptacon.raptaboard.commandsv2.Motions.motion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command2.Subsystem;
 import org.wpilib.driverstation.Gamepad;
 import org.wpilib.networktables.MultiSubscriber;
+import org.wpilib.units.Units;
 
 /**
  * Builds the sample that every language builds, and compares it with {@code conformance/output.json}. Python's, in
  * {@code python/tests/test_same_output.py}, writes that file: change both together.
  */
 // Tests written by Claude.
-class SameOutputTest extends Tables {
+class SameOutputTest extends MotorTables {
   private static final String SETPOINT = "/Tunables/Flywheel/setpoint";
   private static final String SPEED = "/Telemetry/Flywheel/speed";
 
@@ -68,7 +71,22 @@ class SameOutputTest extends Tables {
     return page;
   }
 
-  private static Checklist lists(Page page) {
+  private static Motion nothing(Subsystem roller) {
+    return motion(roller.run(() -> {}));
+  }
+
+  private static Page controlsPage(Subsystem roller) {
+    var page = new Page("controls", "Controls and a hint");
+    page.row(label("Hands clear"));
+    page.hint("Lights", Gamepad.Button.FACE_UP, 0);
+    page.control("In", nothing(roller), ControllerButton.of(0, Gamepad.Button.FACE_DOWN), 2.5);
+    var other = ControllerButton.of(new Gamepad(1), Gamepad.Button.DPAD_LEFT).label("Left").name("driver");
+    page.control("Out", nothing(roller), other, Units.Minutes.of(1)).toggle();
+    page.idle(nothing(roller));
+    return page;
+  }
+
+  private static Checklist lists(Page page, Subsystem roller) {
     var feeder =
         new Checklist("feeder", "Feeder").when(When.REPAIR).text("On blocks.").skipReasons("Feeder is off");
     feeder.watch("beam", "Block the beam", beamBreak(() -> false)).ask("Does it show broken?").limit(30);
@@ -80,6 +98,10 @@ class SameOutputTest extends Tables {
         .ask("Is it sharp?")
         .verdict(Verdict.OPERATOR)
         .widgets();
+
+    var spin = ControllerButton.of(0, Gamepad.Button.RIGHT_BUMPER);
+    feeder.run("spin", "Spin it", nothing(roller), spin, 5).check(within(() -> 0, 2000, 50).unit("rpm"));
+    feeder.run("look", "Watch it", nothing(roller), spin, 20).toggle().ask("Is it straight?");
 
     var after = new Checklist("after-match", "After a match").when(When.MATCH).version("3").page(page);
     after.confirm("look", "Nothing loose").text("Walk round it.").live("/a/b").skipReasons("Too dark");
@@ -97,10 +119,12 @@ class SameOutputTest extends Tables {
   void theSampleIsTheSameInEveryLanguage() {
     try (var everything = new MultiSubscriber(m_nt, new String[] {"/raptaboard/"})) {
       var rb = new Raptaboard("main @ 4a40603", m_nt, () -> 0);
+      var roller = new Mechanism("Roller");
       var page = widgetsPage();
       rb.add(page);
       rb.add(keysPage());
-      rb.add(lists(page));
+      rb.add(controlsPage(roller));
+      rb.add(lists(page, roller));
       rb.menu("Auto mode", chooser("/Tunables/Auto/").hint("What autonomous runs"));
       rb.menu("Slow", checkbox("/Tunables/Slow"));
       rb.menu("Code", info("/Telemetry/Code/version").row(1).warn(true));
