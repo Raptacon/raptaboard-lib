@@ -15,5 +15,7 @@ menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisio
   time limit. See "Safety" in raptaboard's `docs/checklists.md`.
 - **Newest WPILib and RobotPy only.** No code for older versions.
 - **CI runs on Linux.** No macOS runners. Windows only to build C++ for a release.
+- **Before pushing:** `cd wpilib && ./gradlew build publish` (JDK 25), and `mdbook build` after a change in `docs/`. C++ tests: look for
+  the count in the output, as WPILib's test `main` also passes with none.
 - Few pull requests: put small related changes in one, as separate commits.
 - Mark tests written by Claude with a comment saying so.

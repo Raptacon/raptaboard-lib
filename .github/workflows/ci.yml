@@ -1,0 +1,130 @@
+# Builds and tests the library and its documentation on every pull request. main also publishes the documentation to GitHub
+# Pages (https://raptacon.github.io/raptaboard-lib/). Linux only: see "CI" in docs/plan.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MDBOOK_VERSION: "0.5.4"
+  # sha256 of mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz
+  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+
+jobs:
+  # Java and C++. Only the linux one can run the tests; the others compile the C++ library for a robot's processor.
+  # WPILib's images have the compilers and Java, but not its libraries: Gradle downloads those, and they're cached.
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            image: wpilib/systemcore-cross-debian:trixie
+            classifier: linuxx86-64
+            tasks: build publish
+          - target: systemcore
+            image: wpilib/systemcore-cross-debian:trixie
+            classifier: linuxsystemcore
+            tasks: build -Ponlylinuxsystemcore
+          - target: arm64
+            image: wpilib/aarch64-cross-debian:trixie
+            classifier: linuxarm64
+            tasks: build -Ponlylinuxarm64
+    defaults:
+      run:
+        shell: bash
+        working-directory: wpilib
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gradle/actions/wrapper-validation@v6
+        if: matrix.target == 'linux'
+      - name: Restore downloads
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .gradle-home/caches/modules-2
+            .gradle-home/wrapper
+          key: gradle-${{ matrix.target }}-${{ hashFiles('wpilib/*.gradle', 'wpilib/gradle.properties', 'wpilib/gradle/wrapper/*.properties') }}
+      - name: Build
+        run: |
+          export GRADLE_USER_HOME="$GITHUB_WORKSPACE/.gradle-home"
+          ./gradlew ${{ matrix.tasks }} --no-daemon --console=plain
+      # A platform without its compiler is skipped without an error, so look for what should have been made.
+      - name: Check that this platform was built
+        run: |
+          ls -l build/allOutputs
+          ls build/allOutputs/*_CLS-${{ matrix.classifier }}.zip build/allOutputs/*_CLS-${{ matrix.classifier }}static.zip
+      # Only main saves, so pull requests don't fill the cache.
+      - name: Save downloads
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .gradle-home/caches/modules-2
+            .gradle-home/wrapper
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-${{ matrix.target }}
+          path: wpilib/build/allOutputs
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'linux'
+        with:
+          name: javadoc
+          path: wpilib/build/docs/javadoc
+
+  docs:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install mdBook
+        run: |
+          tarball="mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/$tarball"
+          cd "$RUNNER_TEMP"
+          echo "${MDBOOK_SHA256}  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+      - name: Build
+        run: '"$RUNNER_TEMP/mdbook" build'
+      - name: Add the Java reference
+        uses: actions/download-artifact@v8
+        with:
+          name: javadoc
+          path: build/book/java
+      - run: test -f build/book/index.html && test -f build/book/java/index.html
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/book
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: docs
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
