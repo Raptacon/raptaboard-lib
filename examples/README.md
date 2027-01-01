@@ -24,8 +24,7 @@ cd ../examples/java/starter
 ./gradlew run
 ```
 
-For C++ it's `cd ../examples/cpp/starter`, then `./gradlew simulateNative`. On a Mac, first add `"osxuniversal"` to `binaryPlatforms` in the robot's
-`vendordeps/RaptaboardLib.json`: releases have no C++ library for a Mac, but your own build does.
+For C++ it's `cd ../examples/cpp/starter`, then `./gradlew simulateNative`.
 
 Then connect raptaboard to the simulator, and turn on **Robot pages**.
 

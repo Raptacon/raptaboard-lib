@@ -4,6 +4,7 @@ import base64
 import contextlib
 import email
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -78,7 +79,10 @@ class MavenCentralTest(unittest.TestCase):
         cls.enterClassContext(mock.patch.object(maven_central, "CHECK_EVERY_S", 0.01))
 
     def setUp(self) -> None:
-        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.repos = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cpp = {"artifactId": "lib-cpp", "binaryPlatforms": ["linux", "mac"]}
+        (self.repos / "RaptaboardLib.json").write_text(json.dumps({"cppDependencies": [cpp]}))
+        self.repo = self.repos / "releases"
         folder = self.repo / "io/github/raptacon/lib/1.0"
         folder.mkdir(parents=True)
         for name in ("lib-1.0.jar", "lib-1.0.jar.md5", "lib-1.0.pom"):
@@ -87,10 +91,10 @@ class MavenCentralTest(unittest.TestCase):
         Central.asked.clear()
         Central.files.clear()
 
-    def send(self, what: str, *states: str) -> str:
+    def send(self, what: str, *states: str, artifacts: tuple[str, ...] = ("lib",)) -> str:
         Central.states[:] = states
         with contextlib.redirect_stdout(io.StringIO()) as said:
-            maven_central.send(what, self.repo, "lib")
+            maven_central.send(what, self.repos, artifacts)
         return said.getvalue()
 
     def test_a_trial_is_taken_back(self) -> None:
@@ -126,6 +130,23 @@ class MavenCentralTest(unittest.TestCase):
         (self.repo / "io/github/raptacon/lib/2.0").mkdir()
         with self.assertRaisesRegex(SystemExit, "one version"):
             self.send("publish")
+
+    def test_cpp_goes_along_once_every_platform_is_there(self) -> None:
+        folder = self.repo / "io/github/raptacon/lib-cpp/1.0"
+        folder.mkdir(parents=True)
+        kinds = ["headers", "sources", "linux", "linuxdebug", "linuxstatic", "linuxstaticdebug"]
+        kinds += ["mac", "macdebug", "macstatic"]
+        for kind in kinds:
+            (folder / f"lib-cpp-1.0-{kind}.zip").write_text(kind)
+        both = ("lib", "lib-cpp")
+        with self.assertRaisesRegex(SystemExit, "Not built: lib-cpp-1.0-macstaticdebug.zip$"):
+            self.send("publish", artifacts=both)
+        self.assertEqual([], Central.asked)
+        (folder / "lib-cpp-1.0-macstaticdebug.zip").write_text("mac")
+        self.send("publish", "PUBLISHED", artifacts=both)
+        self.assertEqual(1, len([each for each in Central.asked if "/upload" in each]))
+        self.assertIn("io/github/raptacon/lib/1.0/lib-1.0.jar", Central.files)
+        self.assertIn("io/github/raptacon/lib-cpp/1.0/lib-cpp-1.0-mac.zip.asc", Central.files)
 
 
 if __name__ == "__main__":

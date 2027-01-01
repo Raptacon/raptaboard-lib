@@ -18,7 +18,7 @@ install it, copy an example, and have a page or a checklist working the same day
 | How they share code | they don't: three native libraries, kept the same by shared tests | *proposed* |
 | Java package and Maven group | `io.github.raptacon.raptaboard`, `io.github.raptacon` | *proposed* |
 | Motors | WPILib Commands v2 first, as a separate part of the library | *proposed* |
-| CI | tests on Linux only; no macOS runners, as they're scarce and slow | decided |
+| CI | tests on Linux only; macOS and Windows runners just build the C++ release | decided |
 | Elastic | everything in ElasticLib, with the same names, defaults and behavior, working with the Elastic dashboard too | decided |
 | Mistakes in a page or list | an ordinary error everywhere, also on a robot. Only what fails while running, such as a sensor, is handled there | decided |
 | Versions | one number for all three languages, released together | *proposed* |
@@ -103,7 +103,7 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | Pull request | formatting, tests 1 to 5, the examples and the C++ builds for SystemCore and Linux arm64, on Linux, in the containers WPILib vendor libraries use (`wpilib/systemcore-cross-debian`, `wpilib/aarch64-cross-debian`); and the documentation |
 | `main` | the same, then the documentation goes to GitHub Pages |
 | Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
-| Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
+| Tag | build and test C++ on Windows and macOS runners (the only jobs that aren't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
 **Coverage:** each pull request gets a comment with how many lines and branches each language's tests run, compared with `main`, and a full report
 to download. It never fails on a low number: it points at what no test runs, and can't tell whether the rest is checked well.
@@ -111,9 +111,10 @@ to download. It never fails on a low number: it points at what no test runs, and
 **Why one system is enough:** the Python and Java libraries are the same files everywhere, so Linux tests what Windows teams run. Only C++
 is built for each system:
 
-- **Windows** is what most teams use, and a C++ team can't simulate there without a Windows build. So a release makes one. It isn't
-  tested in CI: someone tries the C++ starter on Windows before a release.
-- **macOS** gets no C++ build. C++ teams on a Mac can still build for the robot, but not simulate with this library. Java and Python work on a Mac as anywhere.
+- **Windows** is what most teams use, and a C++ team can't simulate there without a Windows build. So a release makes one.
+- **macOS** gets one too, as other vendors do, so that C++ teams on a Mac can simulate.
+
+Both run the C++ tests in the release's workflow, by hand before a tag too. If something breaks there often, they can join the pull requests' checks.
 
 ## Examples
 

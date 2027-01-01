@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Sign what `./gradlew publish` made, and send it to Maven Central. The release workflow runs it.
 
-Usage: python3 scripts/maven_central.py (trial | publish) wpilib/build/repos/releases raptaboardlib-java
+Usage: python3 scripts/maven_central.py (trial | publish) wpilib/build/repos raptaboardlib-java raptaboardlib-cpp
 
 `trial` has Maven Central check the files, then takes them back: nothing is published. `publish` is for good: Maven Central
-never removes or replaces a version. It waits until the files can be downloaded.
+never removes or replaces a version. It waits until the files can be downloaded. Everything goes in one upload, so it's all published or nothing is.
+
+The C++ library is built on several systems. All the platforms that the vendordep file names have to be there.
 
 From the environment: MAVEN_USERNAME and MAVEN_PASSWORD (a user token from https://central.sonatype.com/account),
 MAVEN_SIGNING_KEY (`gpg --armor --export-secret-keys`) and MAVEN_SIGNING_PASSPHRASE.
@@ -52,19 +54,37 @@ class Signer:
             return Path(folder, "file.asc").read_bytes()
 
 
-def bundle(repo: Path, artifact: str, sign) -> bytes:
-    """One version of one artifact, laid out as in a Maven repository, with a signature for each file."""
-    versions = [each for each in (repo / GROUP / artifact).glob("*") if each.is_dir()]
+def version_folder(repos: Path, artifact: str) -> Path:
+    versions = [each for each in (repos / "releases" / GROUP / artifact).glob("*") if each.is_dir()]
     if len(versions) != 1:
-        raise SystemExit(f"Expected one version of {artifact} in {repo}, found {[each.name for each in versions]}.")
+        raise SystemExit(f"Expected one version of {artifact} in {repos}, found {[each.name for each in versions]}.")
+    return versions[0]
+
+
+def check_platforms(repos: Path, artifacts: list[str]) -> None:
+    """A platform that the vendordep file names, and that isn't there, would fail for teams only later."""
+    for cpp in json.loads((repos / "RaptaboardLib.json").read_text())["cppDependencies"]:
+        artifact = cpp["artifactId"]
+        if artifact not in artifacts:
+            continue
+        folder = version_folder(repos, artifact)
+        kinds = [each + kind for each in cpp["binaryPlatforms"] for kind in ("", "debug", "static", "staticdebug")]
+        names = [f"{artifact}-{folder.name}-{kind}.zip" for kind in ["headers", "sources", *kinds]]
+        if missing := [name for name in names if not (folder / name).is_file()]:
+            raise SystemExit(f"Not built: {', '.join(missing)}")
+
+
+def bundle(repos: Path, artifacts: list[str], sign) -> bytes:
+    """One version of each artifact, laid out as in a Maven repository, with a signature for each file."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zip:
-        for file in sorted(versions[0].iterdir()):
-            name = file.relative_to(repo).as_posix()
-            zip.write(file, name)
-            # Gradle made the checksums, which need no signature.
-            if file.suffix not in (".md5", ".sha1", ".sha256", ".sha512"):
-                zip.writestr(name + ".asc", sign(file.read_bytes()))
+        for artifact in artifacts:
+            for file in sorted(version_folder(repos, artifact).iterdir()):
+                name = file.relative_to(repos / "releases").as_posix()
+                zip.write(file, name)
+                # Gradle made the checksums, which need no signature.
+                if file.suffix not in (".md5", ".sha1", ".sha256", ".sha512"):
+                    zip.writestr(name + ".asc", sign(file.read_bytes()))
     return out.getvalue()
 
 
@@ -111,12 +131,13 @@ def wait(deployment: str, until: str, patience_s: float) -> dict:
         time.sleep(CHECK_EVERY_S)
 
 
-def send(what: str, repo: Path, artifact: str) -> None:
+def send(what: str, repos: Path, artifacts: list[str]) -> None:
+    check_platforms(repos, artifacts)
     with tempfile.TemporaryDirectory() as home:
-        data = bundle(repo, artifact, Signer(home).sign)
-    print(f"Uploading {artifact}, {len(data) / 1e6:.1f} MB", flush=True)
+        data = bundle(repos, artifacts, Signer(home).sign)
+    print(f"Uploading {' and '.join(artifacts)}, {len(data) / 1e6:.1f} MB", flush=True)
     trial = what == "trial"
-    deployment = upload(artifact, data, "USER_MANAGED" if trial else "AUTOMATIC")
+    deployment = upload("raptaboardlib", data, "USER_MANAGED" if trial else "AUTOMATIC")
     status = wait(deployment, "VALIDATED" if trial else "PUBLISHED", PATIENCE_S[what])
     if trial:
         ask("DELETE", f"/deployment/{deployment}")
@@ -128,10 +149,10 @@ def send(what: str, repo: Path, artifact: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", choices=["trial", "publish"])
-    parser.add_argument("repo", type=Path, help="the folder that Gradle published to")
-    parser.add_argument("artifact", help="such as raptaboardlib-java")
+    parser.add_argument("repos", type=Path, help="Gradle's build/repos, with the vendordep file and releases/")
+    parser.add_argument("artifacts", nargs="+", help="such as raptaboardlib-java")
     args = parser.parse_args()
-    send(args.what, args.repo, args.artifact)
+    send(args.what, args.repos, args.artifacts)
 
 
 if __name__ == "__main__":
