@@ -7,8 +7,8 @@ From Python, Java or C++, a robot can send raptaboard:
 - **Checklists:** step-by-step robot checks for the pit, where the robot checks its own sensors.
 - **Menus and messages:** the auto to run, which code is on the robot, and notifications.
 
-**Status: planning.** There's nothing to install yet. The Python version exists today as the `raptaboard_robot`
-folder in [robot-2027](https://github.com/Raptacon/robot-2027), and moves here first.
+**Status: planning.** There's nothing to install yet. The Python library is in `python/`, moved from
+[robot-2027](https://github.com/Raptacon/robot-2027). Its API still changes before 0.1. Java and C++ have only their build so far.
 
 Documentation: <https://raptacon.github.io/raptaboard-lib/>
 
@@ -24,6 +24,9 @@ cd wpilib
 ./gradlew build publish
 ```
 
-That runs the tests and puts the library and its vendordep in `wpilib/build/repos`. `mdbook serve` shows the documentation.
+That runs the tests and puts the library and its vendordep in `wpilib/build/repos`.
+
+Python is in `python/`: `pip install --pre -e ".[commands]" --group dev`, then `python -m pytest`.
+`mdbook serve` shows the documentation.
 
 Made by FRC Team 3200, Raptacon. [MIT license](LICENSE); [third-party notices](THIRD-PARTY-NOTICES.md).

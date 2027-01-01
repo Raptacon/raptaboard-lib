@@ -23,6 +23,8 @@ EDITS_LENGTH = 6
 """How much of the hash of uncommitted changes to show."""
 CODE_FILES = {".py", ".json", ".yaml", ".yml", ".toml"}
 """The kinds of files on the robot that are its code and settings."""
+ROBOT_CODE = Path("/home/systemcore/py")
+"""Where ``robotpy deploy`` puts ``robot.py``. WPILib's ``deployinfo`` has the same folder in it."""
 
 
 @dataclass(frozen=True)
@@ -125,5 +127,4 @@ def code_version() -> CodeVersion | None:
     data = deployinfo.get_deploy_data()  # None in the simulator
     if data is None:
         return from_git(Path.cwd())
-    # On the robot this library is in a folder beside robot.py.
-    return from_deploy(data, Path(__file__).resolve().parents[1])
+    return from_deploy(data, ROBOT_CODE)

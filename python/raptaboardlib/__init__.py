@@ -9,8 +9,6 @@ a mistake (a misspelled setting, two widgets on top of each other) fails in
 "Robot pages" checkbox (from version 0.8.0). ``page.save(...)`` writes a layout file instead, which
 raptaboard opens like any other, with no robot.
 
-This folder uses nothing else in this project, so other teams can copy it.
-
 Example:
     >>> from raptaboardlib import Page, choices, gauge, graph, line, slider, step
     >>> page = Page("flywheel", "Flywheel")

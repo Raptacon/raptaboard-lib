@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "raptaboardlib"
+# The same as libVersion in wpilib/gradle.properties (tests/test_package.py checks).
+version = "0.0.1"
+description = "Robot code library for raptaboard, an FRC driver dashboard"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "FRC Team 3200 (Raptacon)" }]
+requires-python = ">=3.12"
+dependencies = ["wpilib>=2027.1.0b1,<2028"]
+
+[project.optional-dependencies]
+# For steps and page buttons that run motors
+commands = ["robotpy-commands-v2>=2027.1.0b1,<2028"]
+
+[dependency-groups]
+dev = ["pytest", "ruff==0.17.4"]
+
+[project.urls]
+Documentation = "https://raptacon.github.io/raptaboard-lib/"
+Source = "https://github.com/Raptacon/raptaboard-lib"
+
+[tool.hatch.build.targets.wheel]
+packages = ["raptaboardlib"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# As in robot-2027
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W291", "W292", "W605"]
+ignore = ["E731"]
