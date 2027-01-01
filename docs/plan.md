@@ -42,7 +42,7 @@ conformance/   cases that every language runs
 python/        the Python package
 wpilib/        Java and C++, one Gradle build, from WPILib's vendor template
 examples/      python/, java/, cpp/: a starter and a showcase robot in each
-docs/          the documentation site
+docs/          the documentation site (book.toml)
 ```
 
 ## Installing and publishing
@@ -62,10 +62,11 @@ docs/          the documentation site
 
 ## raptaboard and library versions
 
-raptaboard runs a checklist only when the robot's `/Checkout/Format` is exactly the one it knows (2 today). That worked while both
-changed together. With a published library, updating raptaboard could stop a team's checklists. Before 0.1:
+raptaboard 0.8.0 runs a checklist only when the robot's `/Checkout/Format` is exactly the one it knows (2 today). With a published
+library, updating raptaboard could then stop a team's checklists. Before 0.1:
 
-1. raptaboard accepts a range of formats, and says which side to update when they don't match.
+1. raptaboard accepts a range of formats, and says which side to update when they don't match. *Done in
+   [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for the release after 0.8.0.*
 2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
 3. The documentation has a table of which versions work together.
 
@@ -103,8 +104,8 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 
 | When | What |
 | --- | --- |
-| Pull request | formatting, tests 1 to 5 and the examples, on Linux, in the container WPILib vendor libraries use (`wpilib/systemcore-cross-debian`) |
-| `main` | the same, and the C++ builds for SystemCore and Linux arm64, in the same kind of container |
+| Pull request | formatting, tests 1 to 5, the examples and the C++ builds for SystemCore and Linux arm64, on Linux, in the containers WPILib vendor libraries use (`wpilib/systemcore-cross-debian`, `wpilib/aarch64-cross-debian`); and the documentation |
+| `main` | the same, then the documentation goes to GitHub Pages |
 | Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
 | Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
@@ -133,8 +134,9 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 
 1. **Groundwork**
    - This plan and [the API page](api.md), reviewed.
-   - raptaboard: accept a range of formats.
-   - A tiny Java and C++ build, published and installed in a new project, to prove the Maven setup.
+   - raptaboard: accept a range of formats. *Done.*
+   - A tiny Java and C++ build, published and installed in a new project, to prove the Maven setup. *Works from a local folder
+     (2026-12-31): new Java and C++ robots, with and without Commands v2, build and run in the simulator. Maven Central is still to try.*
 2. **Python 0.1:** the code from robot-2027 (after its #57 merges), the new API, the shared tests, the examples, PyPI.
    Then robot-2027 uses the package and deletes its copy.
 3. **Java:** pages, menus and steps with sensors; then motors.
