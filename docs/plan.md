@@ -56,6 +56,10 @@ docs/          the documentation site (book.toml)
   a signing key and proof that we own the `io.github.raptacon` name. *To prove first:* that it takes our C++ builds. If not, a
   Maven repository on GitHub Pages.
 - **PyPI** through trusted publishing, so there's no password to keep.
+  - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, merge, then push a tag with it, such as `v0.1.0`.
+    `.github/workflows/release.yml` tests and builds it, then waits for someone to approve the `pypi` environment.
+  - A version can never be uploaded twice, not even after deleting it.
+  - **`0.1.0a1`** is an early preview, and keeps the name: PyPI gives a name to whoever uploads first.
 - **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
   ask once some do. The URL works without it.
 - **A vendordep is for one WPILib version** (`2027.1-1` for the first beta), so each breaking WPILib release needs one of ours, the kickoff release included.
