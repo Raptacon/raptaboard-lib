@@ -19,7 +19,7 @@ dependencies = ["wpilib>=2027.1.0b1,<2028"]
 commands = ["robotpy-commands-v2>=2027.1.0b1,<2028"]
 
 [dependency-groups]
-dev = ["pytest", "ruff==0.17.4"]
+dev = ["pytest", "pytest-cov", "ruff==0.17.4"]
 
 [project.urls]
 Documentation = "https://raptacon.github.io/raptaboard-lib/"
@@ -30,6 +30,13 @@ packages = ["raptaboardlib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["raptaboardlib"]
+branch = true
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:"]
 
 # As in robot-2027
 [tool.ruff]

@@ -3,6 +3,7 @@ import org.wpilib.toolchain.*
 plugins {
   id 'cpp'
   id 'java'
+  id 'jacoco'
   id 'google-test'
   alias(wpilib.plugins.wpilib.repositories)
   id 'org.wpilib.NativeUtils'
@@ -64,6 +65,18 @@ test {
         exceptionFormat = "full"
     }
 }
+
+// What the Java tests run: build/reports/jacoco/test/html/index.html
+jacoco {
+    toolVersion = '0.8.14'
+}
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+    }
+}
+test.finalizedBy jacocoTestReport
 
 if (project.hasProperty('onlylinuxarm64') || project.hasProperty('onlywindowsarm64') || project.hasProperty('onlylinuxsystemcore')) {
     test.enabled = false
