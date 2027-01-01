@@ -44,6 +44,11 @@ _SIZES = {
     "Text Display": (2, 1),
     "Label": (2, 1),
 }
+"""How big each widget starts on a page, (columns, rows) in grid cells. Any other is 1 by 1.
+
+Chosen by hand, for what reads well at raptaboard's usual cell size. To change one, or give a new widget its own, edit it here:
+the names are raptaboard's, from ``catalog.json``, and a test checks them. A page's own ``size=`` always wins.
+"""
 
 
 @dataclass(frozen=True)

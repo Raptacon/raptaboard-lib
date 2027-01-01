@@ -38,8 +38,9 @@ from raptaboardlib import (
     toggle_key,
     widget,
 )
-from raptaboardlib.catalog import DECKS
+from raptaboardlib.catalog import CATALOG, DECKS
 from raptaboardlib.pages import FORMAT
+from raptaboardlib.widgets import _SIZES
 
 RPM = "/Telemetry/Flywheel/rpm"
 SETPOINT = "/Tunables/Flywheel/setpoint"
@@ -61,6 +62,10 @@ def test_examples_in_docstrings(module):
 
 
 class TestWidgets:
+    def test_starting_sizes_are_for_widgets_raptaboard_has(self):
+        """A renamed widget would be 1 by 1 without a word."""
+        assert set(_SIZES) <= {each["name"] for each in CATALOG["widgets"]}
+
     def test_every_function_makes_a_widget_raptaboard_has(self):
         made = [
             label("Hi"),
