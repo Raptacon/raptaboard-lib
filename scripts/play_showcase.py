@@ -214,6 +214,19 @@ def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
     until("and stops the flywheel", lambda: board.speed() < 50)
 
 
+def wait_until_free(port: int) -> None:
+    """Another robot, such as one that's still stopping, would be tested instead of ours."""
+    end = time.monotonic() + 30
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), 1).close()
+        except OSError:
+            return
+        if time.monotonic() > end:
+            raise SystemExit(f"Something else uses port {port}: stop that robot first.")
+        time.sleep(0.2)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=5810, help="the robot's NetworkTables port")
@@ -221,6 +234,8 @@ def main() -> None:
     parser.add_argument("command", nargs="+", help="starts the robot, after --")
     args = parser.parse_args()
     check = [args.check, "checkout", "check", "--address", "127.0.0.1", "--port", str(args.port)] if args.check else []
+    for port in (args.port, WEBSOCKET[1]):
+        wait_until_free(port)
     with tempfile.TemporaryFile("w+", errors="replace") as log:
         # In a group of its own, as Gradle and robotpy start the robot as another process.
         running = subprocess.Popen(args.command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
