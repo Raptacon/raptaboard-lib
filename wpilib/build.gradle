@@ -230,6 +230,11 @@ model {
                 cppCompiler.args '-fsanitize=address', '-fno-omit-frame-pointer'
                 linker.args '-fsanitize=address'
             }
+            // What the C++ tests run: CI makes a report of it with gcovr.
+            if (project.hasProperty('coverage') && buildType.name == 'debug' && targetPlatform.name == 'linuxx86-64') {
+                cppCompiler.args '--coverage', '-fprofile-update=atomic'
+                linker.args '--coverage'
+            }
         }
 
         // The Java tests use WPILib's native libraries, from where this test is installed.

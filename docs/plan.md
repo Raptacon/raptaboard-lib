@@ -105,8 +105,8 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
 | Tag | build C++ for Windows, on a Windows runner (the only job that isn't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
-**Coverage:** each pull request gets a comment with how many lines and branches the Python and Java tests run, compared with `main`, and a full report
-to download. It never fails on a low number: it points at what no test runs, and can't tell whether the rest is checked well. C++ isn't in it yet.
+**Coverage:** each pull request gets a comment with how many lines and branches each language's tests run, compared with `main`, and a full report
+to download. It never fails on a low number: it points at what no test runs, and can't tell whether the rest is checked well.
 
 **Why one system is enough:** the Python and Java libraries are the same files everywhere, so Linux tests what Windows teams run. Only C++
 is built for each system:
