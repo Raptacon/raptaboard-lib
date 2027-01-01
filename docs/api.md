@@ -53,8 +53,9 @@ public class Robot extends TimedRobot {
     list.enter("battery", "Battery's resting voltage").unit("V").range(0, 15);
     list.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked))
         .ask("Does it show broken?");
-    list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 5)
+    list.run("spin", "Spin to 2000 rpm", motion(shooter.spinAt(2000)), A, 20)
         .check(within(shooter::getSpeed, 2000, 50))
+        .ask("Did the speed settle?") // It spins on until A is let go, so there's time to look.
         .page(page);
     rb.add(list);
 
@@ -102,8 +103,10 @@ class Robot(commands2.TimedCommandRobot):
         after_match.confirm("look", "Nothing loose or bent")
         after_match.enter("battery", "Battery's resting voltage", unit="V", low=0, high=15)
         after_match.watch("beam", "Block the feeder's beam", beam_break(self.feeder.blocked), ask="Does it show broken?")
-        after_match.run("spin", "Spin to 2000 rpm", self.shooter.spin_at(2000), button=A, limit_s=5,
-                        check=within(self.shooter.speed, 2000, tolerance=50), page=page)
+        after_match.run("spin", "Spin to 2000 rpm", self.shooter.spin_at(2000), button=A, limit_s=20,
+                        check=within(self.shooter.speed, 2000, tolerance=50),
+                        ask="Did the speed settle?",  # It spins on until A is let go, so there's time to look.
+                        page=page)
         self.rb.add(after_match)
 
         self.rb.menu("Auto", chooser("/Tunables/Auto mode"))

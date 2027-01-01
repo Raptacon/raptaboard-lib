@@ -200,9 +200,15 @@ def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
     board.step(["after-match"], "spin")
     until("the flywheel step is ready", step(phase="ready"))
     robot.a = True
-    until("holding A runs it until the speed is right", step(phase="done", passed=True))
-    until("and then it stops, with A still down", lambda: board.speed() < 50)
+    until(
+        "holding A runs it until the speed is right",
+        lambda: "The robot saw" in board.json("Checklists/Step").get("message", ""),
+    )
+    time.sleep(1)
+    assert step(phase="running")() and board.speed() > 1900, "it stopped before anyone could look at the speed"
     robot.a = False
+    until("letting go ends the step", step(phase="done", passed=True))
+    until("and stops the flywheel", lambda: board.speed() < 50)
 
 
 def main() -> None:

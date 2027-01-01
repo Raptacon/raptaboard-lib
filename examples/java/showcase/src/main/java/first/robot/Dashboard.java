@@ -71,8 +71,10 @@ final class Dashboard {
     list.confirm("bumpers", "Bumpers are tight").text("Pull on each corner.");
     list.sublist(feeder);
     list.watch("enable", "Enable the robot in Utility mode", seen(RobotState::isUtilityEnabled));
-    list.run("spin", "Spin the flywheel to 2000 rpm", motion(flywheel.spinAt(2000)), A, 10)
+    list.run("spin", "Spin the flywheel to 2000 rpm", motion(flywheel.spinAt(2000)), A, 20)
         .check(within(flywheel::getSpeed, 2000, 50).forTime(1).unit("rpm"))
+        // With a question, it spins on after the check has passed, until A is let go: time to look at the graph.
+        .ask("Did the speed settle at 2000 rpm without swinging?")
         .page(page);
     return list;
   }
