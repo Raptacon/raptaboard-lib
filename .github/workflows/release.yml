@@ -1,0 +1,84 @@
+# Publishes the Python library to PyPI when a version tag such as v0.1.0 is pushed. Java and C++ join it when they're released.
+#
+# PyPI knows this file by its name, and the `pypi` environment by its name (trusted publishing, so there's no password):
+# don't rename either without changing PyPI's settings for raptaboardlib. The environment waits for a person's approval.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A change to this file builds the package, and publishes nothing.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: python:3.15-trixie
+    defaults:
+      run:
+        shell: bash
+        working-directory: python
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag is the package's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "tag $GITHUB_REF_NAME, package $version"
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Test
+        run: |
+          pip install --pre -e ".[commands]" --group dev build twine
+          python -m pytest
+      - name: Build
+        run: |
+          python -m build
+          twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pypi
+          path: python/dist
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/raptaboardlib/
+    permissions:
+      # To prove to PyPI that this is this repo's workflow
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pypi
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # As a team gets it
+  install:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: python:3.15-trixie
+    steps:
+      - name: Install it from PyPI
+        shell: bash
+        run: |
+          # A new version can take a minute to show up.
+          for try in 1 2 3 4 5 6; do
+            pip install --pre --no-cache-dir "raptaboardlib==${GITHUB_REF_NAME#v}" && break
+            sleep 20
+          done
+          python -c "from raptaboardlib import Page, gauge; p = Page('a', 'A'); p.row(gauge('/a', 0, 1)); p.save('a.json')"
+          test -s a.json
