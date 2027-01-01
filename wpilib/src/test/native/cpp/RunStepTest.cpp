@@ -498,3 +498,30 @@ TEST_CASE_METHOD(RunSteps, "With the Raptaboard gone, so are its motors") {
   Loops(2);
   Motor("default");
 }
+
+TEST_CASE_METHOD(RunSteps, "The same command twice is pointed out once") {
+  BeginSpin(5_s);
+  HoldA(true);
+  auto snap = m_drive.Go("Snap to 0");
+  for (int i = 0; i < 2; ++i) {
+    m_scheduler.Schedule(snap);
+    Loops(2);
+    m_scheduler.Cancel(snap);
+    Loops(2);
+  }
+  At("running", KEEP + ". Waiting for 2000 rpm\nAlso started: Snap to 0");
+}
+
+TEST_CASE_METHOD(RunSteps, "A check that measures and says nothing") {
+  bool isThere = false;
+  BeginOne(m_flywheel.Go("test"),
+           {.check = Seen([&] { return isThere; }), .ask = "Well?"});
+  HoldA(true);
+  At("running", KEEP);
+  isThere = true;
+  Loops(2);
+  At("running", KEEP + " and look:\nWell?\nLet go to answer");
+  HoldA(false);
+  CHECK(Read(STEP).at("passed").get_bool());
+  CHECK_FALSE(Read(STEP).contains("measured"));
+}

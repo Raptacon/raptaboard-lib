@@ -397,3 +397,81 @@ TEST_CASE_METHOD(Runs, "A check that fails fails the step, not the robot") {
   m_rb.reset();
   wpi::sim::AlertSim::ResetData();
 }
+
+TEST_CASE("When a list is for") {
+  auto [when, text] =
+      GENERATE(table<When, std::string>({{When::MATCH, "match"},
+                                         {When::DAY, "day"},
+                                         {When::REPAIR, "repair"},
+                                         {When::ANY, "any"}}));
+  auto list = List({.when = when});
+  list.Confirm("it", "Do it");
+  CHECK(detail::ToJson(list).at("when").get_string() == text);
+}
+
+TEST_CASE("A list in a list brings its text, unless the step has its own") {
+  Checklist inner{"inner", "Inner", {.text = "From the list"}};
+  inner.Confirm("it", "Do it");
+  auto text = [&](const auto&... options) {
+    auto list = List();
+    list.Sublist(inner, options...);
+    return detail::ToJson(list).at("steps").at(0).at("text").get_string();
+  };
+  CHECK(text() == "From the list");
+  CHECK(text(SublistOptions{.text = "From the step"}) == "From the step");
+}
+
+TEST_CASE_METHOD(Runs, "Let go before the answer, it asks for it again") {
+  m_rb = MakeRaptaboard();
+  Checklist list{"arm", "Arm"};
+  list.Watch("switch", "Switch", Pressed([this] { return m_beam; }),
+             {.ask = "Lit?"});
+  m_rb->Add(list);
+  auto says = [&](std::string_view phase, std::string_view message) {
+    CHECK(Step().at("phase").get_string() == phase);
+    CHECK(Step().at("message").get_string() == message);
+  };
+  Open("arm", "switch");
+  m_beam = true;
+  Pass(0.1_s);
+  says("asking", "Keep the switch pressed");
+  m_beam = false;
+  Pass(0.1_s);
+  says("waiting", "Press the switch");
+  m_beam = true;
+  Pass(0.1_s);
+  says("asking", "Keep the switch pressed");
+}
+
+TEST_CASE_METHOD(Runs, "Many slow changes aren't a wiring fault") {
+  m_rb = MakeRaptaboard();
+  Checklist list{"arm", "Arm"};
+  list.Watch("switch", "Switch", Pressed([this] { return m_beam; }),
+             {.ask = "Lit?", .limit = 60_s});
+  m_rb->Add(list);
+  Open("arm", "switch");
+  for (int i = 0; i < 10; ++i) {
+    m_beam = !m_beam;
+    Pass(0.4_s);
+    CHECK(Step().at("phase").get_string() != "done");
+  }
+}
+
+TEST_CASE_METHOD(Runs, "A check that asks again after the answer") {
+  m_rb = MakeRaptaboard();
+  Check nagging{[] {
+    return [](const Look& look) {
+      return look.last ? Progress::Fail("", "Never") : Progress::Ask("Look");
+    };
+  }};
+  Checklist list{"arm", "Arm"};
+  list.Watch("nag", "Nag", nagging, {.ask = "Well?", .limit = 1_s});
+  m_rb->Add(list);
+  CHECK(Open("arm", "nag").at("phase").get_string() == "asking");
+  Pass(3_s);  // Waiting for an answer doesn't use up the time.
+  CHECK(Step().at("phase").get_string() == "asking");
+  CHECK(Send(json::object("answered", true)).at("phase").get_string() ==
+        "waiting");
+  Pass(1.1_s);
+  CHECK(Step().at("reason").get_string() == "Never");
+}

@@ -1,3 +1,7 @@
+#include <functional>
+#include <string>
+
+#include <catch2/generators/catch_generators.hpp>
 #include <wpi/commands2/button/CommandGamepad.hpp>
 #include <wpi/driverstation/Gamepad.hpp>
 #include <wpi/simulation/DriverStationSim.hpp>
@@ -34,6 +38,32 @@ class Hints : public Tables {
     wpi::sim::DriverStationSim::NotifyNewData();
     rb.Update();
     return Read("/raptaboard/PageControls");
+  }
+
+  /// A page with one hint, whose control is used now.
+  void CheckOnly(const std::function<void(Page&)>& hint,
+                 const std::string& place, const std::string& label,
+                 const std::string& how) {
+    auto rb = MakeRaptaboard();
+    Page page{"one", "One"};
+    page.Row(Label("X"));
+    hint(page);
+    rb.Add(page);
+    auto shown = ToJson(page).at("controls").at(0);
+    CHECK(shown.at("control").get_string() == how);
+    CHECK(shown.at("controller").at("button").get_string() == place);
+    CHECK(shown.at("controller").at("label").get_string() == label);
+    auto open = m_nt.GetStringTopic("/raptaboard/OpenPage").Publish();
+    open.Set("one");
+    CheckSame(R"({"page": "one", "pressed": [0]})", State(rb));
+    // Nothing else on the controller counts.
+    for (int i = 0; i < 15; ++i) {
+      m_pad.SetButton(static_cast<Button>(i), false);
+    }
+    for (int i = 0; i < 6; ++i) {
+      m_pad.SetAxis(static_cast<Axis>(i), 0);
+    }
+    CheckSame("{}", State(rb));
   }
 
   wpi::sim::GamepadSim m_pad{0};
@@ -96,4 +126,58 @@ TEST_CASE("Mistakes in hints") {
   MISTAKE("numbered 0 to 5", page.Hint("X", Button::FACE_UP, 6));
   MISTAKE("numbered 0 to 5", page.Hint("X", Axis::LEFT_X, -1));
   MISTAKE("can't show the button", page.Hint("X", Button::GUIDE, 0));
+  MISTAKE("can't show the axis", page.Hint("X", static_cast<Axis>(9), 0));
+}
+
+TEST_CASE_METHOD(Hints, "Every button has its place and is read") {
+  auto [button, place, label] =
+      GENERATE(table<Button, std::string, std::string>(
+          {{Button::FACE_DOWN, "face_down", "A"},
+           {Button::FACE_RIGHT, "face_right", "B"},
+           {Button::FACE_LEFT, "face_left", "X"},
+           {Button::FACE_UP, "face_up", "Y"},
+           {Button::LEFT_BUMPER, "left_bumper", "Left bumper"},
+           {Button::RIGHT_BUMPER, "right_bumper", "Right bumper"},
+           {Button::BACK, "back", "Back"},
+           {Button::START, "start", "Start"},
+           {Button::LEFT_STICK, "left_stick", "Left stick"},
+           {Button::RIGHT_STICK, "right_stick", "Right stick"},
+           {Button::DPAD_UP, "dpad_up", "D-pad up"},
+           {Button::DPAD_DOWN, "dpad_down", "D-pad down"},
+           {Button::DPAD_LEFT, "dpad_left", "D-pad left"},
+           {Button::DPAD_RIGHT, "dpad_right", "D-pad right"}}));
+  INFO(place);
+  m_pad.SetButton(button, true);
+  CheckOnly([&](Page& page) { page.Hint("It", button, 0); }, place, label,
+            "press");
+}
+
+TEST_CASE_METHOD(Hints, "Every stick and trigger has its place and is read") {
+  auto [axis, place, label, how] =
+      GENERATE(table<Axis, std::string, std::string, std::string>(
+          {{Axis::LEFT_X, "left_stick_move", "Left stick", "move"},
+           {Axis::LEFT_Y, "left_stick_move", "Left stick", "move"},
+           {Axis::RIGHT_X, "right_stick_move", "Right stick", "move"},
+           {Axis::RIGHT_Y, "right_stick_move", "Right stick", "move"},
+           {Axis::LEFT_TRIGGER, "left_trigger", "Left trigger", "hold"},
+           {Axis::RIGHT_TRIGGER, "right_trigger", "Right trigger", "hold"}}));
+  INFO(place);
+  m_pad.SetAxis(axis, 0.5);
+  CheckOnly([&](Page& page) { page.Hint("It", axis, 0); }, place, label, how);
+}
+
+TEST_CASE("A hint's own words") {
+  Page page{"p", "P"};
+  page.Row(Label("X"));
+  auto [how, text] = GENERATE(table<How, std::string>({{How::PRESS, "press"},
+                                                       {How::HOLD, "hold"},
+                                                       {How::TOGGLE, "toggle"},
+                                                       {How::MOVE, "move"}}));
+  page.Hint("It", Axis::LEFT_X, 2,
+            {.how = how, .name = " operator ", .label = "Joystick"});
+  auto hint = ToJson(page).at("controls").at(0);
+  CHECK(hint.at("control").get_string() == text);
+  CheckSame(R"({"port": 2, "button": "left_stick_move", "label": "Joystick",
+                "name": "operator"})",
+            hint.at("controller"));
 }
