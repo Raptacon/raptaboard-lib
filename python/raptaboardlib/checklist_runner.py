@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 NO_SUCH_STEP = "The robot's code doesn't have this step any more. Skip it, or end the checklist and start it again"
 
 
-class Checkout:
+class ChecklistRunner:
     """The robot's checklists, and the step that's open.
 
     Args:
@@ -163,7 +163,7 @@ class Checkout:
             except ValueError:
                 run = None
             if not isinstance(run, dict):
-                logging.warning("Checkout: a run that isn't one: %.200s", text)
+                logging.warning("raptaboard: a checklist run that isn't one: %.200s", text)
                 run = {}
             self.run = run
             if self._going():

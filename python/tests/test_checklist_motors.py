@@ -407,7 +407,7 @@ class TestSafety:
         everything = f"1. Plug in controller 0\n2. {UTILITY}\n3. {CLEAR}\n4. {ENABLE}"
         assert robot.at == ("blocked", everything)
 
-    def test_it_stops_if_the_checkout_isnt_called_any_more(self, make):
+    def test_it_stops_if_update_isnt_called_any_more(self, make):
         robot = make()
         robot.begin()
         robot.hold()

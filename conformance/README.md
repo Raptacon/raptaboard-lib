@@ -1,10 +1,13 @@
 # Shared tests
 
 What the library has to do, in any language. Each language has one small runner that plays these files in WPILib's simulation, with simulated time.
-Python's is [`python/tests/test_conformance.py`](../python/tests/test_conformance.py).
+Python's is [`python/tests/test_conformance.py`](../python/tests/test_conformance.py), and Java's is
+[`ConformanceTest.java`](../wpilib/src/test/java/io/github/raptacon/raptaboard/ConformanceTest.java), which doesn't play `motors.json` yet.
 
 - [`motors.json`](motors.json): when a checklist step or a page's button may run motors, and when they stop.
 - [`checks.json`](checks.json): how the ready-made checks decide a step.
+- [`output.json`](output.json): what a sample with every widget, key and step has to send, in any language. Python's
+  [`test_same_output.py`](../python/tests/test_same_output.py) writes it, and says how.
 
 A change in behavior starts here, and every language then has to pass.
 

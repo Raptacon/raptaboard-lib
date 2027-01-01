@@ -30,7 +30,7 @@ import wpilib
 
 from raptaboardlib.catalog import PageError
 from raptaboardlib.checklists import Checklist
-from raptaboardlib.checkout import Checkout
+from raptaboardlib.checklist_runner import ChecklistRunner
 from raptaboardlib.code_version import code_version
 from raptaboardlib.elasticlib import Elastic, Notification
 from raptaboardlib.menus import MenuItem, Menus
@@ -81,7 +81,7 @@ class Raptaboard:
         self._menus = Menus(self._nt)
         self._elastic = Elastic(self._nt)
         self._open = OpenPage(self._nt, self._pages, self._failures)
-        self._checkout = Checkout(self._nt, clock, code, self._failures, self._add_page, self._open.give_way)
+        self._checklists = ChecklistRunner(self._nt, clock, code, self._failures, self._add_page, self._open.give_way)
         self._deck = self._nt.get_string_topic(DECK_TAB).publish(
             ntcore.PubSubOptions(send_all=True, keep_duplicates=True)
         )
@@ -106,7 +106,7 @@ class Raptaboard:
         if isinstance(page_or_list, Page):
             self._add_page(page_or_list)
         elif isinstance(page_or_list, Checklist):
-            self._checkout.add(page_or_list)
+            self._checklists.add(page_or_list)
         else:
             raise PageError(f"add takes a Page or a Checklist, not {page_or_list!r}.")
 
@@ -157,12 +157,12 @@ class Raptaboard:
         Raises:
             ChecklistError: If it wasn't added.
         """
-        self._checkout.offer(checklist)
+        self._checklists.offer(checklist)
 
     @property
     def run(self) -> dict[str, Any]:
         """The checklist run as raptaboard last sent it, or empty. An earlier answer is in its ``results``."""
-        return self._checkout.run
+        return self._checklists.run
 
     # Everything else
 
@@ -254,7 +254,7 @@ class Raptaboard:
         """Send and read everything once. Call it every loop, in ``robot_periodic``. If it stops, so do the motors."""
         self._part("Values", self._values.update)
         # Before the pages, whose buttons give way to a checklist's step.
-        self._part("Checklists", self._checkout.update)
+        self._part("Checklists", self._checklists.update)
         self._part("Page buttons", lambda: self._open.update(self._clock()))
 
     def _part(self, name: str, work: Callable[[], None]) -> None:
@@ -268,7 +268,7 @@ class Raptaboard:
             # Not tried again until the code restarts, as motors would start and stop with each try.
             self._stopped.add(name)
             self._failures.tell(f"part {name}", f"{name} stopped until the robot's code restarts: {error}")
-            for release in (self._checkout.release, self._open.release):
+            for release in (self._checklists.release, self._open.release):
                 try:
                     release()
                 except Exception as also:

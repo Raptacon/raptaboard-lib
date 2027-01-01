@@ -1,5 +1,5 @@
 """
-Checkout checklists (``raptaboardlib/``): describing them, the checks, and what goes over NetworkTables.
+Checklists (``raptaboardlib/``): describing them, the checks, and what goes over NetworkTables.
 
 Sensors and the time are made up, so nothing here waits.
 
@@ -32,7 +32,7 @@ from raptaboardlib.code_version import code_version
 from raptaboardlib.open_step import OpenStep
 
 
-@pytest.mark.parametrize("name", ["checks", "checklists", "open_step", "checkout"])
+@pytest.mark.parametrize("name", ["checks", "checklists", "open_step", "checklist_runner"])
 def test_examples(name):
     result = doctest.testmod(importlib.import_module(f"raptaboardlib.{name}"))
     assert result.failed == 0
@@ -594,7 +594,7 @@ class TestOnNetworkTables:
         dashboard = self.start(nt)
         with pytest.raises(ChecklistError, match="Add the checklist"):
             dashboard.rb.offer(nested())
-        after = dashboard.rb._checkout._lists["after"]
+        after = dashboard.rb._checklists._lists["after"]
         offered = nt.get_string_topic("/raptaboard/Checklists/Offer").subscribe("?")
         assert offered.get() == ""
         dashboard.rb.offer(after)
