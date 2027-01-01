@@ -62,11 +62,11 @@ docs/          the documentation site (book.toml)
 
 ## raptaboard and library versions
 
-raptaboard 0.8.0 runs a checklist only when the robot's `/Checkout/Format` is exactly the one it knows (2 today). With a published
+raptaboard 0.8.0 ran a checklist only when the robot's format version was exactly the one it knows. With a published
 library, updating raptaboard could then stop a team's checklists. Before 0.1:
 
 1. raptaboard accepts a range of formats, and says which side to update when they don't match. *Done in
-   [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for the release after 0.8.0.*
+   [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for 0.8.1.*
 2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
 3. The documentation has a table of which versions work together.
 
@@ -140,7 +140,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 2. **Python 0.1:** the code from robot-2027 (moved, 2026-12-31), the new API, the shared tests, the examples, PyPI.
    Then robot-2027 uses the package and deletes its copy.
    From the review of the move (#3):
-   - Topics go under `/Raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1.
+   - Topics go under `/Raptaboard/`, not `/Checkout/`, which also held pages and menus. A clean break, in raptaboard 0.8.1. *Done here.*
    - Buttons are given with WPILib's own types: `controller_button(self.driver, Gamepad.Button.FACE_DOWN)`. In Java and C++ too.
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors; then motors.

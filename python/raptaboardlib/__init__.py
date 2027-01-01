@@ -6,7 +6,7 @@ a mistake (a misspelled setting, two widgets on top of each other) fails in
 ``python -m robotpy test`` instead of at an event.
 
 ``page.publish()`` in ``robot.py`` makes the page a tab in raptaboard, shown by its
-"Robot pages" checkbox (from version 0.8.0). ``page.save(...)`` writes a layout file instead, which
+"Robot pages" checkbox (from version 0.8.1). ``page.save(...)`` writes a layout file instead, which
 raptaboard opens like any other, with no robot.
 
 Example:
@@ -41,7 +41,7 @@ whatever tab is open (``raptaboardlib/menus.py``):
     >>> menu_add("Auto", chooser("/Tunables/Auto mode"))
     >>> menu_remove("Auto")
 
-``raptaboardlib/checkout.py`` puts them on the dashboard (raptaboard 0.8.0
+``raptaboardlib/checkout.py`` puts them on the dashboard (raptaboard 0.8.1
 shows them), ``raptaboardlib/checks.py`` has every check.
 """
 
