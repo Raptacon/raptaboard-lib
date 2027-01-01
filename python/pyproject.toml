@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "raptaboardlib"
 # The same as libVersion in wpilib/gradle.properties (tests/test_package.py checks).
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Robot code library for raptaboard, an FRC driver dashboard"
 readme = "README.md"
 license = "MIT"
@@ -19,7 +19,7 @@ dependencies = ["wpilib>=2027.1.0b1,<2028"]
 commands = ["robotpy-commands-v2>=2027.1.0b1,<2028"]
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "ruff==0.17.4"]
+dev = ["pytest", "pytest-cov", "robotpy-halsim-ws>=2027.1.0b1,<2028", "ruff==0.17.4"]
 
 [project.urls]
 Documentation = "https://raptacon.github.io/raptaboard-lib/"

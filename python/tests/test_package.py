@@ -28,6 +28,14 @@ def test_the_readmes_install_this_version():
         assert versions == [importlib.metadata.version("raptaboardlib")], folder
 
 
+def test_the_examples_use_this_version():
+    examples = list((Path(__file__).parents[2] / "examples" / "python").glob("*/pyproject.toml"))
+    assert examples
+    for example in examples:
+        versions = re.findall(r"raptaboardlib(?:\[\w+\])?==([\w.]+)", example.read_text(encoding="utf-8"))
+        assert versions == [importlib.metadata.version("raptaboardlib")], example
+
+
 def test_it_needs_no_command_framework():
     """Only steps and buttons that run motors do."""
     code = """

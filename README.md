@@ -14,6 +14,7 @@ Documentation: <https://raptacon.github.io/raptaboard-lib/>
 
 - [The plan](docs/plan.md): what gets built, in which order, and how it's tested and published.
 - [The API](docs/api.md): the same robot in all three languages.
+- [Example robots](examples/README.md): a small one to start from, and one with everything.
 
 ## Install it (Python)
 
@@ -21,7 +22,7 @@ For RobotPy 2027. In your robot project's `pyproject.toml`:
 
 ```toml
 [tool.robotpy]
-requires = ["raptaboardlib[commands]==0.1.0a1"]
+requires = ["raptaboardlib[commands]==0.1.0a2"]
 ```
 
 Then run `python -m robotpy sync` while you're online, and deploy as usual. `[commands]` adds commands2, for steps and buttons that

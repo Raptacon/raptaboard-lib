@@ -3,3 +3,9 @@
 .DS_Store
 .coverage
 coverage/
+# What running an example leaves behind
+/examples/**/networktables.json*
+/examples/**/simgui*.json
+/examples/**/.venv/
+/examples/**/.wpilib/
+/examples/**/__pycache__/

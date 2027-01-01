@@ -1,6 +1,6 @@
 # The API
 
-Status: **Python is written** and comes with the next preview; the one on PyPI now (0.1.0a1) still has the older names. Its example below runs in
+Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
 CI. Java and C++ are a proposal: that code hasn't been compiled.
 
 ## The idea
