@@ -38,7 +38,8 @@ jobs:
           - target: linux
             image: wpilib/systemcore-cross-debian:trixie
             classifier: linuxx86-64
-            tasks: build publish
+            # Only for itself, as this image could build for SystemCore too.
+            tasks: build publish -Ponlylinuxx86-64 -Pcoverage
           - target: systemcore
             image: wpilib/systemcore-cross-debian:trixie
             classifier: linuxsystemcore
@@ -119,10 +120,15 @@ jobs:
           mkdir coverage
           cp build/reports/jacoco/test/jacocoTestReport.xml coverage/java.xml
           cp -r build/reports/jacoco/test/html coverage/java-html
+          /tmp/play/bin/pip install --quiet gcovr==8.9
+          mkdir coverage/cpp-html
+          # Without the branches that only an exception or the compiler makes.
+          /tmp/play/bin/gcovr --filter src/main/native/ --exclude-throw-branches --exclude-unreachable-branches \
+            --json-summary coverage/cpp.json --html-details coverage/cpp-html/index.html build/objs/raptaboardlibTest
       - uses: actions/upload-artifact@v7
         if: matrix.target == 'linux'
         with:
-          name: coverage-java
+          name: coverage-wpilib
           path: wpilib/coverage
 
   # Debian 13, as RobotPy's 2027 packages need its newer C library.

@@ -3,8 +3,8 @@
 
 Usage: python3 scripts/coverage_summary.py <folder> [<folder of main's>]
 
-A folder has python.json (pytest-cov's JSON report) and java.xml (JaCoCo's XML report). With main's, the report also
-shows the change. CI puts it in the job summary and in one comment on the pull request.
+A folder has python.json (pytest-cov's JSON report), java.xml (JaCoCo's XML report) and cpp.json (gcovr's JSON summary).
+With main's, the report also shows the change. CI puts it in the job summary and in one comment on the pull request.
 
 These environment variables say what was measured, and are left out if missing:
   COV_COMMIT    the commit (full SHA)
@@ -53,9 +53,22 @@ def read_java(path: Path) -> Files:
     return found
 
 
+def read_cpp(path: Path) -> Files:
+    found = {}
+    for file in json.loads(path.read_text())["files"]:
+        lines, branches = ((file[f"{kind}_covered"], file[f"{kind}_total"]) for kind in ("line", "branch"))
+        if lines[1]:
+            found[file["filename"].removeprefix("src/main/native/")] = (lines, branches)
+    return found
+
+
 def read(folder: Path) -> dict[str, Files]:
     """Every language's files. One without a report is left out."""
-    readers = {"Python": ("python.json", read_python), "Java": ("java.xml", read_java)}
+    readers = {
+        "Python": ("python.json", read_python),
+        "Java": ("java.xml", read_java),
+        "C++": ("cpp.json", read_cpp),
+    }
     return {language: load(folder / name) for language, (name, load) in readers.items() if (folder / name).is_file()}
 
 
@@ -102,7 +115,7 @@ def report(now: dict[str, Files], main: dict[str, Files], when: datetime.datetim
     ]
     for name, (lines, branches), before in sorted(each, key=lambda f: (f[1][0][0] / max(1, f[1][0][1]), f[0])):
         out.append(f"| `{name}` | {show(lines)} | {show(branches)} | {change(lines, before and before[0])} |")
-    out += ["", "</details>", "", "C++ isn't measured yet. Nothing fails on a low number: it shows what no test runs."]
+    out += ["", "</details>", "", "Nothing fails on a low number: it shows what no test runs."]
     return "\n".join(out) + "\n"
 
 
