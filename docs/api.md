@@ -1,8 +1,8 @@
 # The API
 
 Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **C++ is written
-too**, but isn't released yet; CI compiles its example.
+CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **So is C++**,
+from preview 0.1.0a4.
 
 ## The idea
 
