@@ -1,0 +1,3 @@
+# The same on Windows, where the C++ release is built.
+* text=auto eol=lf
+*.bat -text

@@ -14,13 +14,13 @@ menus and motor controls from Python, Java and C++. Read `docs/plan.md` (decisio
 - **Motor safety rules aren't options:** enabled in Utility mode, no FMS, a controller button read by the robot, a
   time limit. See "Safety" in raptaboard's `docs/checklists.md`.
 - **Newest WPILib and RobotPy only.** No code for older versions.
-- **CI runs on Linux.** No macOS runners. Windows only to build C++ for a release.
+- **CI runs on Linux.** No macOS runners. Windows and macOS only to build C++ in `release.yml`.
 - **Before pushing:** `cd wpilib && ./gradlew build publish` (JDK 25), and `mdbook build` after a change in `docs/`. C++ tests: look for
   the count in the output, as WPILib's test `main` also passes with none.
 - **Python before pushing:** in `python/`, `pip install --pre -e ".[commands]" --group dev` once, then `ruff check .`, `ruff format --check .` and
   `python -m pytest`. Ruff takes `../examples ../scripts` too, with `--config pyproject.toml`.
 - **The showcase robots** have to get through `scripts/play_showcase.py`, which its first lines explain. It needs NetworkTables' port 5810.
-- **The Java and C++ example robots** use the library from `wpilib/build/repos`: `./gradlew publish` there first. A Mac has to add `osxuniversal` to run the C++ ones (examples/README.md): don't commit that. Their `vendordeps/RaptaboardLib.json` is a copy of the one it makes.
+- **The Java and C++ example robots** use the library from `wpilib/build/repos`: `./gradlew publish` there first. Their `vendordeps/RaptaboardLib.json` is a copy of the one it makes.
 - **Coverage:** CI comments on each pull request (`scripts/coverage_summary.py`). In `python/`: `python -m pytest --cov --cov-report=html`. Java: `./gradlew jacocoTestReport`. C++ is only measured in CI: `-Pcoverage` and gcovr, on Linux.
 - Few pull requests: put small related changes in one, as separate commits.
 - Mark tests written by Claude with a comment saying so.

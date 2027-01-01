@@ -1,5 +1,5 @@
-# Publishes the library when a version tag such as v0.1.0 is pushed: Python on PyPI, Java on Maven Central, and the vendordep
-# file that Java teams install from on the documentation's site. C++ joins when it's written.
+# Publishes the library when a version tag such as v0.1.0 is pushed: Python on PyPI, Java and C++ on Maven Central, and
+# the vendordep file that their teams install from on the documentation's site.
 #
 # Started by hand (Actions > Release > Run workflow), it's a trial: Maven Central checks the files and nothing is published.
 #
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   # A change to these files builds the packages, and publishes nothing.
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/maven_central.py", "wpilib/publish.gradle"]
+    paths: [".github/workflows/release.yml", "scripts/maven_central.py", "wpilib/publish.gradle", "wpilib/RaptaboardLib.json"]
 
 permissions:
   contents: read
@@ -52,8 +52,8 @@ jobs:
           name: pypi
           path: python/dist
 
-  # With the C++ library for Linux, which only a trial sends.
-  java:
+  # Java, and C++ for SystemCore and Linux
+  library:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container: wpilib/systemcore-cross-debian:trixie
@@ -69,10 +69,47 @@ jobs:
           name: maven
           path: wpilib/build/repos
 
-  # Both are built before either is published.
+  # C++ for the other systems. Only here: ci.yml stays on Linux.
+  cpp:
+    name: C++ for ${{ matrix.platform }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 45
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windowsx86-64
+            runs-on: windows-latest
+          - platform: osxuniversal
+            runs-on: macos-latest
+          - platform: linuxarm64
+            runs-on: ubuntu-24.04
+            image: wpilib/aarch64-cross-debian:trixie
+    defaults:
+      run:
+        shell: bash
+        working-directory: wpilib
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        if: ${{ !matrix.image }}
+        with:
+          distribution: temurin
+          java-version: 25
+      # With the tests, on the systems that can run them.
+      - run: ./gradlew build publish -Ponly${{ matrix.platform }} --no-daemon --console=plain
+      # Only this platform's own files: the headers and the rest are the library job's.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cpp-${{ matrix.platform }}
+          path: wpilib/build/repos/releases/io/github/raptacon/raptaboardlib-cpp/*/*-${{ matrix.platform }}*
+          if-no-files-found: error
+
+  # Everything is built before anything is published.
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, java]
+    needs: [build, library, cpp]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -90,7 +127,7 @@ jobs:
 
   maven:
     if: github.event_name != 'pull_request'
-    needs: [build, java]
+    needs: [build, library, cpp]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment:
@@ -107,18 +144,20 @@ jobs:
         with:
           name: maven
           path: maven
-      - name: Try Java
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cpp-*
+          merge-multiple: true
+          path: maven/releases/io/github/raptacon/raptaboardlib-cpp
+      - name: Try
         if: github.ref_type != 'tag'
-        run: python3 scripts/maven_central.py trial maven/releases raptaboardlib-java
-      - name: Try C++
-        if: github.ref_type != 'tag' && !cancelled()
-        run: python3 scripts/maven_central.py trial maven/releases raptaboardlib-cpp
-      - name: Publish Java
+        run: python3 scripts/maven_central.py trial maven raptaboardlib-java raptaboardlib-cpp
+      - name: Publish
         if: github.event_name == 'push' && github.ref_type == 'tag'
-        run: python3 scripts/maven_central.py publish maven/releases raptaboardlib-java
+        run: python3 scripts/maven_central.py publish maven raptaboardlib-java raptaboardlib-cpp
 
   # As a team gets it: this checkout has no build of the library, so it has to come from Maven Central.
-  install-java:
+  install-maven:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: maven
     runs-on: ubuntu-24.04
@@ -126,7 +165,7 @@ jobs:
     container: wpilib/systemcore-cross-debian:trixie
     steps:
       - uses: actions/checkout@v7
-      - name: Build the starter robot with it
+      - name: Build the Java starter robot with it
         shell: bash
         working-directory: examples/java/starter
         run: |
@@ -136,10 +175,20 @@ jobs:
             sleep 120
           done
           exit 1
+      # For SystemCore and for the simulator, with its test
+      - name: Build the C++ starter robot with it
+        shell: bash
+        working-directory: examples/cpp/starter
+        run: |
+          for try in {1..10}; do
+            ./gradlew build --refresh-dependencies --no-daemon --console=plain && exit
+            sleep 120
+          done
+          exit 1
 
   # The vendordep file goes up last, once what it names can be installed. CI puts the newest release's on the site.
   vendordep:
-    needs: install-java
+    needs: install-maven
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
