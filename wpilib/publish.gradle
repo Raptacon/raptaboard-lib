@@ -78,6 +78,10 @@ task cppSourceZip(type: Zip) {
     from('src/main/native/cpp') {
         into '/'
     }
+
+    from(generateCatalog) {
+        into '/'
+    }
 }
 
 build.dependsOn cppHeadersZip
