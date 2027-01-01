@@ -1,0 +1,142 @@
+import org.wpilib.toolchain.*
+
+plugins {
+  id 'cpp'
+  id 'java'
+  id 'google-test'
+  alias(wpilib.plugins.wpilib.repositories)
+  id 'org.wpilib.NativeUtils'
+  id 'org.wpilib.GradleVsCode'
+}
+
+// Versions from the WPILib-published version catalog
+ext {
+    avajeVersion = wpilib.versions.avaje.get()
+    ejmlVersion = wpilib.versions.ejml.get()
+    quickbufVersion = wpilib.versions.quickbuf.get()
+    opencvVersion = wpilib.versions.opencv.get()
+    mrcLibVersion = wpilib.versions.mrclib.get()
+}
+
+repositories {
+  mavenCentral()
+}
+if (project.hasProperty('releaseMode')) {
+  wpilibRepositories.addAllReleaseRepositories(project)
+} else {
+  wpilibRepositories.addAllDevelopmentRepositories(project)
+}
+
+var javaVersion = 25
+
+// Apply C++ configuration
+apply from: 'config.gradle'
+
+// Apply Java configuration
+dependencies {
+    annotationProcessor "io.avaje:avaje-jsonb-generator:$avajeVersion"
+    implementation "io.avaje:avaje-jsonb:$avajeVersion"
+    implementation "org.wpilib.ntcore:ntcore-java:$wpilibVersion"
+    implementation "org.wpilib.wpilibj:wpilibj-java:$wpilibVersion"
+    implementation "org.wpilib.wpiutil:wpiutil-java:$wpilibVersion"
+    implementation "org.wpilib.wpimath:wpimath-java:$wpilibVersion"
+    implementation "org.wpilib.wpiunits:wpiunits-java:$wpilibVersion"
+    implementation "org.wpilib.datalog:datalog-java:$wpilibVersion"
+    implementation "org.wpilib.telemetry:telemetry-java:$wpilibVersion"
+    implementation "org.wpilib.tunables:tunables-java:$wpilibVersion"
+    implementation "org.wpilib.hal:hal-java:$wpilibVersion"
+    implementation "org.ejml:ejml-simple:$ejmlVersion"
+
+    // Only to compile the commandsv2 package. A robot project without Commands v2 never loads it.
+    compileOnly "org.wpilib.commandsv2:commandsv2-java:$wpilibVersion"
+
+    testImplementation wpilib.junit.api
+    testRuntimeOnly wpilib.junit.launcher
+    testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:$quickbufVersion"
+}
+
+// Set up java tests
+test {
+    useJUnitPlatform()
+    systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+    testLogging {
+        events "failed"
+        exceptionFormat = "full"
+    }
+}
+
+if (project.hasProperty('onlylinuxarm64') || project.hasProperty('onlywindowsarm64') || project.hasProperty('onlylinuxsystemcore')) {
+    test.enabled = false
+}
+
+tasks.withType(JavaCompile) {
+    options.compilerArgs.add '-XDstringConcat=inline'
+    options.encoding = 'UTF-8'
+    options.release = javaVersion
+}
+
+// Setup Javadocs to link back to WPILib docs
+javadoc {
+    options {
+        links "https://docs.oracle.com/en/java/javase/$javaVersion/docs/api/", 'https://github.wpilib.org/allwpilib/docs/release/java/'
+    }
+}
+
+// Set up exports properly
+nativeUtils {
+  exportsConfigs {
+    // Main library is just default empty. This will export everything
+    raptaboardlib {
+    }
+  }
+}
+
+model {
+  components {
+    raptaboardlib(NativeLibrarySpec) {
+      sources {
+        cpp {
+          source {
+            srcDirs 'src/main/native/cpp'
+            include '**/*.cpp'
+          }
+          exportedHeaders {
+            srcDirs 'src/main/native/include'
+          }
+        }
+      }
+      nativeUtils.useRequiredLibrary(it, 'wpilib_shared')
+    }
+
+  }
+  testSuites {
+    raptaboardlibTest {
+        sources.cpp {
+            source {
+                srcDir 'src/test/native/cpp'
+                include '**/*.cpp'
+            }
+        }
+
+        // The Java tests use WPILib's native libraries, from where this test is installed.
+        binaries.all {
+          if (it.targetPlatform.name == NativePlatforms.desktop && it.buildType.name == 'debug') {
+            def filePath = it.tasks.install.installDirectory.get().toString() + File.separatorChar + 'lib'
+            test.dependsOn it.tasks.install
+            test.systemProperty 'java.library.path', filePath
+            test.environment 'LD_LIBRARY_PATH', filePath
+            test.workingDir filePath
+          }
+        }
+
+        nativeUtils.useRequiredLibrary(it, "wpilib_shared", "catch2_static")
+    }
+
+  }
+}
+
+apply from: 'publish.gradle'
+
+wrapper {
+  gradleVersion = '9.4.1'
+}
