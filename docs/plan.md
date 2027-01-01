@@ -57,7 +57,8 @@ docs/          the documentation site (book.toml)
   Maven repository on GitHub Pages.
 - **PyPI** through trusted publishing, so there's no password to keep.
   - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, merge, then push a tag with it, such as `v0.1.0`.
-    `.github/workflows/release.yml` tests and builds it, then waits for someone to approve the `pypi` environment.
+    `.github/workflows/release.yml` tests and builds it, then waits for one of Raptacon's owners to approve it
+    (the `pypi` environment, in the repo's settings, lists them).
   - A version can never be uploaded twice, not even after deleting it.
   - **`0.1.0a1`** is an early preview, and keeps the name: PyPI gives a name to whoever uploads first.
 - **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
