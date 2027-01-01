@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include <wpi/driverstation/Gamepad.hpp>
 #include <wpi/nt/BooleanTopic.hpp>
 #include <wpi/nt/DoubleTopic.hpp>
 #include <wpi/nt/NetworkTableInstance.hpp>
@@ -99,6 +100,49 @@ struct Placed {
   Place at;
 };
 
+/// What a button or stick is called, and what it usually does.
+struct ControlPlace {
+  std::string_view place;
+  std::string_view label;
+  std::string_view usual;
+};
+
+ControlPlace PlaceOf(Button button);
+ControlPlace PlaceOf(Axis axis);
+bool IsInUse(const wpi::Gamepad& pad, Axis axis);
+
+/// The button that lets motors run.
+struct ButtonData {
+  int port;
+  Button button;
+  std::string place;
+  std::string label;
+  std::string name;
+  wpi::Gamepad pad;
+
+  /// For the operator, such as "A on controller 0".
+  std::string Text() const;
+  /// The controller alone, such as "the driver controller".
+  std::string ControllerText() const;
+  /// With its number too.
+  std::string ToPlugIn() const;
+  bool IsSameAs(const ButtonData& other) const {
+    return port == other.port && button == other.button;
+  }
+  bool IsConnected() const { return pad.IsConnected(); }
+  bool IsPressed() const { return pad.GetButton(button); }
+  json ToJson() const;
+};
+
+/// One of a page's buttons that run motors.
+struct ControlData {
+  std::string title;
+  Motion motion;
+  ControllerButton button;
+  wpi::units::second_t limit;
+  bool isToggle;
+};
+
 struct HintData {
   json shown;
   std::function<bool()> isInUse;
@@ -111,6 +155,12 @@ struct PageData {
   /// By model, in the order they were made.
   std::vector<std::pair<std::string, std::vector<Placed>>> decks;
   std::vector<HintData> hints;
+  std::vector<ControlData> controls;
+  /// Has the controls' subsystems while the page is open. Null without any.
+  std::unique_ptr<MotorOwner> owner;
+  bool hasIdle = false;
+  /// Whether it's on the dashboard now.
+  bool isAdded = false;
   /// From a file: how large raptaboard shows the tab.
   std::optional<json> scale;
 
@@ -127,7 +177,7 @@ struct PageData {
 struct StepData {
   std::string id;
   std::string title;
-  /// "confirm", "enter", "watch" or "list"
+  /// "confirm", "enter", "watch", "run" or "list"
   std::string kind;
   /// What every step can have.
   ConfirmOptions common;
@@ -142,11 +192,20 @@ struct StepData {
   std::optional<bool> acknowledge;
   std::optional<wpi::units::second_t> limit;
 
+  // For "run".
+  std::optional<Motion> motion;
+  std::optional<ControllerButton> button;
+  std::optional<Motion> idle;
+  bool isToggle = false;
+  /// Has its subsystems while it's up. Null until its list is added.
+  std::unique_ptr<MotorOwner> owner;
+
   // For "list".
   std::optional<Checklist> list;
 
   /// Whether the robot has a part in it.
-  bool IsDecided() const { return check.has_value(); }
+  bool IsDecided() const { return check || motion; }
+  bool IsRun() const { return motion.has_value(); }
   Verdict WhoDecides() const;
   const Reading* GetReading() const;
 };
@@ -162,6 +221,8 @@ struct ChecklistData {
 std::vector<Checklist> AllLists(const Checklist& list);
 /// The pages that it and its lists use.
 std::vector<Page> AllPages(const Checklist& list);
+/// Gets its steps' motions ready to run. Does nothing the second time.
+void OwnMotions(const Checklist& list);
 /// Throws for what can only be seen once it's whole.
 void CheckWhole(const Checklist& list);
 json ToJson(const Checklist& list);
@@ -180,6 +241,10 @@ struct Access {
 
   static PageData& Data(const Page& page) { return *page.m_data; }
   static ChecklistData& Data(const Checklist& list) { return *list.m_data; }
+
+  static const ButtonData& Data(const ControllerButton& button) {
+    return *button.m_data;
+  }
 
   using Kind = Progress::Kind;
   static Kind GetKind(const Progress& progress) { return progress.m_kind; }
@@ -222,9 +287,6 @@ struct Access {
 
 // At run time
 
-/// What one of the robot's own functions threw, in words.
-std::string Words(std::exception_ptr error);
-
 /// What to do when one of the robot's own functions fails.
 class Failures {
  public:
@@ -236,6 +298,8 @@ class Failures {
   void Tell(const std::string& about, const std::string& text);
   /// It works again.
   void Clear(const std::string& about);
+  /// In tests and the simulator, throws what a command failed with.
+  void Check(const MotorOwner& owner) const;
 
  private:
   bool m_strict;
@@ -295,27 +359,129 @@ class ElasticSender {
   wpi::nt::StringPublisher m_notification;
 };
 
+// Motors
+
+/// When motors may be tested. No option turns these rules off.
+namespace rules {
+
+/// Enabled in Utility mode, away from the field.
+bool MayRun();
+/// The controllers of these buttons that aren't plugged in, by their numbers.
+std::vector<std::string> Unplugged(
+    const std::vector<ControllerButton>& buttons);
+/// What the operator has to do before motors can run, one action on each line.
+std::string ToDoFirst(const std::vector<ControllerButton>& buttons);
+
+}  // namespace rules
+
+/// What a step that runs motors is told each loop.
+struct Hands {
+  /// The step's button is down.
+  bool isPressed = false;
+  /// Why its motors can't run now. Empty when they can.
+  std::string blocked{};
+  /// Something else ended its command since the last loop.
+  bool isStopped = false;
+  /// Other commands that started while its motors ran.
+  std::vector<std::string> also{};
+  /// What its command stopped with. Empty if nothing.
+  std::string failed{};
+};
+
+/// Runs the motors of the checklist's step that's up, and keeps everything else
+/// off them.
+class StepMotors {
+ public:
+  /// GiveWay is called every loop that a step is up, before it takes its
+  /// subsystems: a page's controls let go.
+  StepMotors(const Failures& failures, std::function<void()> giveWay)
+      : m_failures{failures}, m_giveWay{std::move(giveWay)} {}
+  ~StepMotors();
+  StepMotors(const StepMotors&) = delete;
+  StepMotors& operator=(const StepMotors&) = delete;
+
+  /// Takes the step's subsystems if they aren't ours yet, and reads its button.
+  Hands Look(const std::shared_ptr<StepData>& step);
+  /// Does what the step decided, every loop. Null: no step is up.
+  void Follow(const std::shared_ptr<StepData>& step, bool isMoving);
+  /// Stops, and gives the subsystems back to the robot's own commands.
+  void Release();
+
+ private:
+  const Failures& m_failures;
+  std::function<void()> m_giveWay;
+  std::shared_ptr<StepData> m_up;
+};
+
+/// Runs what the open page's buttons ask for, and keeps everything else off
+/// their subsystems.
+class PageMotors {
+ public:
+  explicit PageMotors(Failures& failures) : m_failures{failures} {}
+  ~PageMotors();
+  PageMotors(const PageMotors&) = delete;
+  PageMotors& operator=(const PageMotors&) = delete;
+
+  /// A checklist's step needs its motors now: stops, and waits until it's done.
+  void GiveWay();
+  /// Decides what runs, every loop, and gives what the dashboard is told.
+  json Look(const std::optional<Page>& open, wpi::units::second_t now);
+  void Release();
+
+ private:
+  /// How many loops after a checklist's step last needed its motors a page may
+  /// have them again.
+  static constexpr int LOOPS_TO_WAIT = 3;
+
+  PageData& Up() const;
+  std::vector<ControllerButton> Buttons() const;
+  std::string About(size_t control) const;
+  void Press(wpi::units::second_t now);
+  void Stop(const std::string& why);
+  json Says() const;
+  json Blocked(const std::string& why);
+  json State(std::string_view phase,
+             const std::vector<std::string>& says) const;
+  /// All of the page's controls.
+  std::set<size_t> All() const;
+
+  Failures& m_failures;
+  /// The page that's open, if it has controls.
+  std::optional<Page> m_up;
+  /// The controls, by their places, whose buttons have to be let go before they
+  /// count.
+  std::set<size_t> m_down;
+  std::optional<size_t> m_running;
+  wpi::units::second_t m_ranFrom{0};
+  std::string m_whyStopped;
+  int m_wait = 0;
+};
+
 /**
- * The robot's part of a checklist: the check of the one step that's open, from
- * when raptaboard opens it until it's decided. raptaboard keeps the run: which
- * step is next, every result, skips and retries.
+ * The robot's part of a checklist: the check or the motors of the one step
+ * that's open, from when raptaboard opens it until it's decided. raptaboard
+ * keeps the run: which step is next, every result, skips and retries.
  *
- * It knows nothing about NetworkTables. Time comes in as an argument.
+ * It knows nothing about NetworkTables or commands. Time comes in as an
+ * argument.
  */
 class OpenStep {
  public:
   OpenStep(std::shared_ptr<StepData> step, wpi::units::second_t now,
            const Failures& failures);
 
-  /// One loop. Answered: the operator said yes to what the check asked.
-  void Update(wpi::units::second_t now, bool answered);
+  /// One loop. Answered: the operator said yes to what the check asked. Hands:
+  /// for a step that runs motors, its button and whether they can run.
+  void Update(wpi::units::second_t now, bool answered, const Hands& hands);
   /// How it's going, as raptaboard gets it (its
   /// schemas/robot/step.schema.json).
   void AddTo(json& says) const;
 
   bool IsDone() const { return m_phase == Phase::DONE; }
-  const StepData& Step() const { return *m_step; }
-  /// What the robot's own check failed with, if that decided it.
+  /// Whether the step's motors may run now.
+  bool IsMoving() const { return m_phase == Phase::RUNNING; }
+  const std::shared_ptr<StepData>& Step() const { return m_step; }
+  /// What the robot's own check or command failed with, if that decided it.
   const std::string& Error() const { return m_error; }
 
  private:
@@ -323,10 +489,26 @@ class OpenStep {
     WAITING,
     /// For the operator's answer, to go on with the check.
     ASKING,
+    /// Its motors can't run yet.
+    BLOCKED,
+    /// Its motors run once the button is pressed.
+    READY,
+    RUNNING,
     DONE
   };
 
+  static std::string_view PhaseText(Phase phase);
+  void RunMotors(wpi::units::second_t now, const Hands& hands);
+  void Start(wpi::units::second_t now);
+  void GoOn(wpi::units::second_t now);
+  void LetGo(wpi::units::second_t now);
+  std::string WhileRunning() const;
+  void NoteWhatItSays();
+  /// Starts a try of the check, and looks once.
+  void Begin();
   void DoLook(const Look& look);
+  void Find(const Progress& found);
+  void Break(const std::string& error);
   void Decide(const Progress& found);
 
   std::shared_ptr<StepData> m_step;
@@ -339,17 +521,35 @@ class OpenStep {
   wpi::units::second_t m_waited{0};
   wpi::units::second_t m_looked;
   bool m_answered = false;
+
+  // For a step that runs motors.
+
+  /// Whether the check still looks.
+  bool m_isLooking = false;
+  /// A button that's already down doesn't start a motor: it has to be let go
+  /// first.
+  bool m_isArmed = false;
+  bool m_isOn = false;
+  bool m_wasPressed = false;
+  wpi::units::second_t m_ranFrom{0};
+  std::string m_whyStopped;
+  std::string m_checkSays;
+  /// What the check found, while the motors run on for the operator to look.
+  std::optional<Progress> m_seen;
 };
 
 /// The checklists, and the run that raptaboard has going.
 class ChecklistRunner {
  public:
   ChecklistRunner(wpi::nt::NetworkTableInstance nt, std::string_view code,
-                  Failures& failures, std::function<void(const Page&)> addPage);
+                  Failures& failures, std::function<void(const Page&)> addPage,
+                  std::function<void()> giveWay);
   void Add(const Checklist& list);
   void Offer(const Checklist& list);
   const json& Run() const { return m_run; }
   void Update(wpi::units::second_t now);
+  /// Stops the motors.
+  void Release() { m_motors.Release(); }
 
  private:
   bool IsGoing() const;
@@ -365,6 +565,7 @@ class ChecklistRunner {
   std::string m_code;
   Failures& m_failures;
   std::function<void(const Page&)> m_addPage;
+  StepMotors m_motors;
   std::map<std::string, Checklist> m_lists;
   std::map<std::string, std::string> m_sent;
   std::map<std::string, wpi::nt::StringPublisher> m_published;

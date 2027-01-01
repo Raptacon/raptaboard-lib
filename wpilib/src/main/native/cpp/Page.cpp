@@ -8,6 +8,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,18 +19,19 @@
 namespace raptaboard {
 
 using detail::Access;
+using detail::ControlPlace;
 using detail::json;
 using detail::NumberText;
 using detail::Placed;
+using detail::PlaceOf;
 using detail::Size;
 
 namespace {
 
 /// The size of a cell in a page, in pixels.
 constexpr double CELL = 128.0;
-/// A stick or trigger moved less than this isn't in use.
-constexpr double USED_FROM = 0.2;
-constexpr int LAST_PORT = 5;
+/// The longest time limit a control can have.
+constexpr wpi::units::second_t MOST_LIMIT{600};
 
 bool Overlaps(const Place& at, const Size& size, const Place& other,
               const Size& otherSize) {
@@ -193,83 +195,6 @@ Placed FromContainer(const json& from, double cell, bool isLayout) {
           {from.at("x").get_number() / cell, from.at("y").get_number() / cell}};
 }
 
-/// What a button or stick is called, and what it usually does.
-struct ControlPlace {
-  std::string_view place;
-  std::string_view label;
-  std::string_view usual;
-};
-
-ControlPlace PlaceOf(Button button) {
-  switch (button) {
-    case Button::FACE_DOWN:
-      return {"face_down", "A", "press"};
-    case Button::FACE_RIGHT:
-      return {"face_right", "B", "press"};
-    case Button::FACE_LEFT:
-      return {"face_left", "X", "press"};
-    case Button::FACE_UP:
-      return {"face_up", "Y", "press"};
-    case Button::LEFT_BUMPER:
-      return {"left_bumper", "Left bumper", "press"};
-    case Button::RIGHT_BUMPER:
-      return {"right_bumper", "Right bumper", "press"};
-    case Button::BACK:
-      return {"back", "Back", "press"};
-    case Button::START:
-      return {"start", "Start", "press"};
-    case Button::LEFT_STICK:
-      return {"left_stick", "Left stick", "press"};
-    case Button::RIGHT_STICK:
-      return {"right_stick", "Right stick", "press"};
-    case Button::DPAD_UP:
-      return {"dpad_up", "D-pad up", "press"};
-    case Button::DPAD_DOWN:
-      return {"dpad_down", "D-pad down", "press"};
-    case Button::DPAD_LEFT:
-      return {"dpad_left", "D-pad left", "press"};
-    case Button::DPAD_RIGHT:
-      return {"dpad_right", "D-pad right", "press"};
-    default:
-      throw PageError(
-          std::format("raptaboard can't show the button with number {}.",
-                      static_cast<int>(button)));
-  }
-}
-
-ControlPlace PlaceOf(Axis axis) {
-  switch (axis) {
-    case Axis::LEFT_X:
-    case Axis::LEFT_Y:
-      return {"left_stick_move", "Left stick", "move"};
-    case Axis::RIGHT_X:
-    case Axis::RIGHT_Y:
-      return {"right_stick_move", "Right stick", "move"};
-    case Axis::LEFT_TRIGGER:
-      return {"left_trigger", "Left trigger", "hold"};
-    case Axis::RIGHT_TRIGGER:
-      return {"right_trigger", "Right trigger", "hold"};
-  }
-  throw PageError(std::format("raptaboard can't show the axis with number {}.",
-                              static_cast<int>(axis)));
-}
-
-bool IsInUse(const wpi::Gamepad& pad, Axis axis) {
-  switch (axis) {
-    case Axis::LEFT_X:
-    case Axis::LEFT_Y:
-      return std::hypot(pad.GetLeftX(), pad.GetLeftY()) > USED_FROM;
-    case Axis::RIGHT_X:
-    case Axis::RIGHT_Y:
-      return std::hypot(pad.GetRightX(), pad.GetRightY()) > USED_FROM;
-    case Axis::LEFT_TRIGGER:
-      return pad.GetLeftTrigger() > USED_FROM;
-    case Axis::RIGHT_TRIGGER:
-      return pad.GetRightTrigger() > USED_FROM;
-  }
-  return false;
-}
-
 std::string_view HowText(How how) {
   switch (how) {
     case How::PRESS:
@@ -308,13 +233,6 @@ void AddHint(detail::PageData& page, std::string_view title,
 }
 
 }  // namespace
-
-Controller::Controller(int port) : m_port{port} {
-  if (port < 0 || port > LAST_PORT) {
-    throw PageError(std::format("Controllers are numbered 0 to {}, not {}.",
-                                LAST_PORT, port));
-  }
-}
 
 Page::Page(std::string_view id, std::string_view title)
     : m_data{std::make_shared<detail::PageData>()} {
@@ -437,8 +355,66 @@ void Page::Hint(std::string_view title, Button button,
 
 void Page::Hint(std::string_view title, Axis axis, const Controller& controller,
                 const HintOptions& options) {
-  AddHint(*m_data, title, PlaceOf(axis), controller.Port(), options,
-          [axis](const wpi::Gamepad& pad) { return IsInUse(pad, axis); });
+  AddHint(
+      *m_data, title, PlaceOf(axis), controller.Port(), options,
+      [axis](const wpi::Gamepad& pad) { return detail::IsInUse(pad, axis); });
+}
+
+static void CheckNotAdded(const detail::PageData& page) {
+  if (page.isAdded) {
+    throw PageError(page.title +
+                    ": add its controls before adding it to the dashboard.");
+  }
+}
+
+static void Own(detail::PageData& page, const std::string& where,
+                const Motion& motion) {
+  if (!page.owner) {
+    page.owner = motion.Source()->NewOwner("Page: " + page.title);
+  }
+  try {
+    page.owner->Add(motion.Source());
+  } catch (const std::invalid_argument& e) {
+    throw PageError(std::format(
+        "{}: its command can't be used here. Make a new one for the page. {}",
+        where, e.what()));
+  }
+}
+
+void Page::Control(std::string_view title, const Motion& motion,
+                   const ControllerButton& button, wpi::units::second_t limit,
+                   const ControlOptions& options) {
+  CheckNotAdded(*m_data);
+  if (detail::IsBlank(title)) {
+    throw PageError(Title() + ": a control needs a title.");
+  }
+  auto where = std::format("{}, control \"{}\"", Title(), title);
+  if (!(limit > 0_s && limit <= MOST_LIMIT)) {
+    throw PageError(std::format(
+        "{}: the limit is more than 0 and at most {} s, not {}.", where,
+        NumberText(MOST_LIMIT.value()), NumberText(limit.value())));
+  }
+  const auto& data = Access::Data(button);
+  for (const auto& other : m_data->controls) {
+    if (Access::Data(other.button).IsSameAs(data)) {
+      throw PageError(std::format("{}: {} is already for \"{}\".", where,
+                                  data.Text(), other.title));
+    }
+  }
+  Own(*m_data, where, motion);
+  m_data->controls.push_back(
+      {detail::Strip(title), motion, button, limit, options.toggle});
+}
+
+void Page::Idle(const Motion& motion) {
+  CheckNotAdded(*m_data);
+  auto where = Title() + ", idle";
+  if (m_data->hasIdle) {
+    throw PageError(where + ": it has one already.");
+  }
+  Own(*m_data, where, motion);
+  m_data->owner->SetIdle(*motion.Source());
+  m_data->hasIdle = true;
 }
 
 void Page::Save(const std::filesystem::path& path) const {
@@ -477,7 +453,7 @@ json PageData::HintsInUse() const {
   auto used = List();
   for (size_t i = 0; i < hints.size(); ++i) {
     if (hints[i].isInUse()) {
-      used.emplace_back(i);
+      used.emplace_back(controls.size() + i);
     }
   }
   return used;
@@ -488,12 +464,18 @@ json PageData::ToJson() const {
   if (!decks.empty()) {
     page["decks"] = DeckTabs(*this);
   }
-  if (!hints.empty()) {
-    auto controls = List();
-    for (const auto& hint : hints) {
-      controls.emplace_back(json{hint.shown});
-    }
-    page["controls"] = controls;
+  auto shown = List();
+  for (const auto& control : controls) {
+    shown.emplace_back(json::object(
+        "title", control.title, "control", control.isToggle ? "toggle" : "hold",
+        "controller", Access::Data(control.button).ToJson(), "limit_s",
+        control.limit.value()));
+  }
+  for (const auto& hint : hints) {
+    shown.emplace_back(json{hint.shown});
+  }
+  if (!shown.empty()) {
+    page["controls"] = shown;
   }
   return page;
 }

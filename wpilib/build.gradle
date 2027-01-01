@@ -155,15 +155,21 @@ def generateDocsExample = tasks.register('generateDocsExample') {
   inputs.file page
   outputs.file generated
   doLast {
-    def example = page.getText('UTF-8') =~ /(?s)```cpp\n(#include <raptaboard\/Raptaboard.hpp>.*?Robot::Robot.*?)```/
+    def example = page.getText('UTF-8') =~ /(?s)```cpp\n(#include <raptaboard\/CommandsV2.hpp>.*?Robot::Robot.*?)```/
     if (!example.find()) {
       throw new GradleException('The C++ example has gone from docs/api.md')
     }
     // What the page leaves out: the robot's own class and subsystems.
     generated.text = """#include <wpi/framework/TimedRobot.hpp>
+#include <wpi/commands2/CommandPtr.hpp>
+#include <wpi/commands2/SubsystemBase.hpp>
 #include <raptaboard/Raptaboard.hpp>
 namespace {
-struct Shooter { double GetSpeed() { return 0; } };
+struct Shooter : wpi::cmd::SubsystemBase {
+  double GetSpeed() { return 0; }
+  wpi::cmd::CommandPtr FollowSetpoint() { return Run([] {}); }
+  wpi::cmd::CommandPtr SpinAt(double) { return Run([] {}); }
+};
 struct Feeder { bool IsBlocked() { return false; } };
 class Robot : public wpi::TimedRobot {
  public:

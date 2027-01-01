@@ -8,39 +8,13 @@
 #include <string_view>
 #include <vector>
 
-#include <wpi/driverstation/Gamepad.hpp>
+#include <wpi/units/time.hpp>
 
+#include "raptaboard/Controllers.hpp"
+#include "raptaboard/Motion.hpp"
 #include "raptaboard/Widgets.hpp"
 
 namespace raptaboard {
-
-/// WPILib's names for a controller's buttons, by their place.
-using Button = wpi::Gamepad::Button;
-/// WPILib's names for a controller's sticks and triggers.
-using Axis = wpi::Gamepad::Axis;
-
-/**
- * Which controller: its number in the Driver Station, or any of WPILib's
- * controller objects, such as a Gamepad, XboxController or CommandGamepad.
- */
-class Controller {
- public:
-  // NOLINTNEXTLINE(google-explicit-constructor)
-  Controller(int port);
-
-  template <typename T>
-    requires requires(T& controller) {
-      { controller.GetHID().GetHID().GetPort() } -> std::same_as<int>;
-    }
-  // NOLINTNEXTLINE(google-explicit-constructor)
-  Controller(T& controller)
-      : Controller{controller.GetHID().GetHID().GetPort()} {}
-
-  int Port() const { return m_port; }
-
- private:
-  int m_port;
-};
 
 /// What a button does when it's pressed.
 enum class How {
@@ -62,6 +36,13 @@ struct HintOptions {
   std::string name{};
   /// What's printed on the button, if it isn't an Xbox controller's.
   std::optional<std::string> label{};
+};
+
+/// What a page's button that runs motors can have.
+struct ControlOptions {
+  /// One press starts it and the next stops it, for when a person can't hold
+  /// the button. Disabling the robot or leaving the page stops it too.
+  bool toggle = false;
 };
 
 namespace detail {
@@ -140,6 +121,36 @@ class Page {
   /// The same for a stick or a trigger.
   void Hint(std::string_view title, Axis axis, const Controller& controller,
             const HintOptions& options = {});
+
+  /**
+   * Lets a controller button run motors while this page is open in raptaboard.
+   * It's the ready-made way, for a test with no buttons of its own. To only say
+   * what a button of the robot's own does, use Hint().
+   *
+   * The motors run only while the robot is enabled in Utility mode with no FMS.
+   * They stop when the button is let go, the time is up, or raptaboard shows
+   * something else. Ending the command must stop the motors.
+   *
+   * While the page is open then, it owns the subsystems of all its controls:
+   * their default commands and normal buttons do nothing. One control runs at a
+   * time. A checklist's Run step comes first.
+   *
+   * @param title what it does, in a few words
+   * @param motion the command, made for this page only
+   * @param button the button to hold
+   * @param limit the longest it may run at a time; 600 s at most
+   * @param options what's different from usual
+   */
+  void Control(std::string_view title, const Motion& motion,
+               const ControllerButton& button, wpi::units::second_t limit,
+               const ControlOptions& options = {});
+
+  /**
+   * Runs something while the page has its controls' subsystems and no button is
+   * held. An arm needs one that holds it up, as its default command is off
+   * then.
+   */
+  void Idle(const Motion& motion);
 
   /// Writes a layout file that raptaboard can open.
   void Save(const std::filesystem::path& path) const;

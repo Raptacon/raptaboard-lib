@@ -6,22 +6,16 @@
 #include <utility>
 #include <vector>
 
+#include <wpi/commands2/button/Trigger.hpp>
 #include <wpi/nt/MultiSubscriber.hpp>
 
-#include "Tables.hpp"
+#include "MotorTables.hpp"
 
 // The tests that every language shares, in conformance/. Its README explains
-// them. Motors aren't written in C++ yet, so motors.json isn't played, and the
-// sample is compared without its motors.
+// them. A case with both a step and a page runs twice.
 // Tests written by Claude.
 
 using namespace raptaboard;
-
-static constexpr auto LOOP = 20_ms;
-
-static double Input(const json& sensor) {
-  return sensor.is_bool() ? (sensor.get_bool() ? 1 : 0) : sensor.get_number();
-}
 
 static Check MakeCheck(const json& about, const double& sensor) {
   const auto& [name, given] = *about.at("check").get_object().begin();
@@ -43,76 +37,194 @@ static Check MakeCheck(const json& about, const double& sensor) {
   return Pressed(isOn, options);
 }
 
-static void Play(const json& about) {
-  Tables tables;
-  auto rb = tables.MakeRaptaboard();
-  double sensor = 0;
-  const auto& settings = about.at("step");
-  for (const auto& [name, value] : settings.get_object()) {
-    INFO("this runner doesn't know " << name);
-    REQUIRE(std::set<std::string>{"check", "sticky", "ask", "limit"}.contains(
-        name));
-  }
-  WatchOptions options;
-  if (detail::IsTrue(settings, "ask")) {
-    options.ask = "Well?";
-  }
-  if (auto limit = settings.lookup("limit")) {
-    options.limit = wpi::units::second_t{limit->get_number()};
-  }
-  Checklist list{"test", "Test"};
-  list.Watch("step", "Step", MakeCheck(settings, sensor), options);
-  rb.Add(list);
+static bool Is(const json& about, std::string_view option) {
+  return detail::IsTrue(about, option);
+}
 
-  auto run = json::object("id", "run", "turn", 1, "path", json::array("test"),
-                          "step", "step", "open", true, "answered", false);
-  auto topic = tables.m_nt.GetStringTopic("/raptaboard/Checklists/Run")
-                   .PublishEx("json", json::object(), {.sendAll = true});
-  const auto& timeline = about.at("timeline").get_array();
-  for (size_t i = 0; i < timeline.size(); ++i) {
-    const auto& entry = timeline[i];
-    for (const auto& [name, value] : entry.get_object()) {
-      if (name == "sensor") {
-        sensor = Input(value);
-      } else if (name == "answered" || name == "open") {
-        run[name] = value;
-        if (name == "open" && value.get_bool()) {
-          run["turn"] = run.at("turn").get_int() + 1;
+static wpi::units::second_t Limit(const json& about) {
+  auto limit = about.lookup("limit");
+  return limit ? wpi::units::second_t{limit->get_number()} : 5_s;
+}
+
+namespace {
+
+class Player : public MotorTables {
+ public:
+  Player(const json& about, bool isPage)
+      : m_about{about.at(isPage ? "page" : "step")}, m_isPage{isPage} {
+    m_rb = MakeRaptaboard();
+    wpi::cmd::Trigger{[this] { return Is(m_inputs, "taken"); }}.WhileTrue(
+        m_mechanism.Go("taken").WithInterruptBehavior(
+            wpi::cmd::Command::InterruptionBehavior::CANCEL_INCOMING));
+    wpi::cmd::Trigger{[this] { return Is(m_inputs, "own_button"); }}.WhileTrue(
+        m_mechanism.Go("own_button"));
+    for (const auto& [name, value] : m_about.get_object()) {
+      INFO("this runner doesn't know " << name);
+      REQUIRE(std::set<std::string>{"command", "check", "sticky", "ask",
+                                    "limit", "toggle", "idle"}
+                  .contains(name));
+    }
+    if (isPage) {
+      AddPage();
+    } else {
+      AddStep();
+    }
+  }
+
+  void Play(const json& timeline) {
+    const auto& entries = timeline.get_array();
+    for (size_t i = 0; i < entries.size(); ++i) {
+      const auto& entry = entries[i];
+      double began = entry.at("at").get_number();
+      double end = i + 1 < entries.size() ? entries[i + 1].at("at").get_number()
+                                          : began + 0.5;
+      Apply(entry);
+      for (int loop = 1; loop <= std::lround((end - began) / LOOP.value());
+           ++loop) {
+        Loop();
+        if (loop * LOOP.value() < 0.1 - 1e-9 || !entry.contains("expect")) {
+          continue;
         }
-      } else {
-        INFO("this runner doesn't know " << name);
-        REQUIRE((name == "at" || name == "expect"));
+        INFO(std::format("{:.2f} s, after the entry at {} s",
+                         began + loop * LOOP.value(), began));
+        auto says = Read(m_isPage ? "/raptaboard/PageControls"
+                                  : "/raptaboard/Checklists/Step");
+        const auto& output = m_mechanism.m_output;
+        says["motor"] = output == "stopped" ? "off" : output;
+        for (const auto& [key, value] : entry.at("expect").get_object()) {
+          auto found = says.lookup(key);
+          CheckSame(key, value, found ? *found : json{});
+        }
       }
     }
-    topic.Set(run.to_string());
-    double began = entry.at("at").get_number();
-    double end = i + 1 < timeline.size() ? timeline[i + 1].at("at").get_number()
-                                         : began + 0.5;
-    for (int loop = 1; loop <= std::lround((end - began) / LOOP.value());
-         ++loop) {
-      tables.m_now += LOOP;
-      rb.Update();
-      if (loop * LOOP.value() < 0.1 - 1e-9 || !entry.contains("expect")) {
+  }
+
+ private:
+  void AddStep() {
+    Checklist list{"test", "Test"};
+    std::string ask = Is(m_about, "ask") ? "Well?" : "";
+    std::optional<Check> check;
+    if (m_about.contains("check")) {
+      check = MakeCheck(m_about, m_sensor);
+    }
+    if (Is(m_about, "command")) {
+      RunOptions options{
+          .check = check, .ask = ask, .toggle = Is(m_about, "toggle")};
+      if (Is(m_about, "idle")) {
+        options.idle = m_mechanism.Go("idle");
+      }
+      list.Run("step", "Step", m_mechanism.Go("on"), a, Limit(m_about),
+               options);
+    } else {
+      WatchOptions options{.ask = ask};
+      if (m_about.contains("limit")) {
+        options.limit = Limit(m_about);
+      }
+      list.Watch("step", "Step", check.value(), options);
+    }
+    m_rb->Add(list);
+  }
+
+  void AddPage() {
+    Page page{"test", "Test"};
+    page.Row(Label("Test"));
+    if (Is(m_about, "idle")) {
+      page.Idle(m_mechanism.Go("idle"));
+    }
+    page.Control("On", m_mechanism.Go("on"), a, Limit(m_about),
+                 {.toggle = Is(m_about, "toggle")});
+    m_rb->Add(page);
+  }
+
+  void Apply(const json& entry) {
+    for (const auto& [name, value] : entry.get_object()) {
+      if (name == "at" || name == "expect") {
         continue;
       }
-      INFO(std::format("{:.2f} s, after the entry at {} s",
-                       began + loop * LOOP.value(), began));
-      auto says = tables.Read("/raptaboard/Checklists/Step");
-      for (const auto& [key, value] : entry.at("expect").get_object()) {
-        auto found = says.lookup(key);
-        CheckSame(key, value, found ? *found : json{});
+      if (name == "cancel_all") {
+        m_scheduler.CancelAll();
+        continue;
+      }
+      INFO("this runner doesn't know " << name);
+      REQUIRE(m_inputs.contains(name));
+      m_inputs[name] = value;
+      if (name == "open" && value.get_bool()) {
+        ++m_turn;
+      }
+    }
+    const auto& sensor = m_inputs.at("sensor");
+    m_sensor = sensor.is_bool() ? sensor.get_bool() : sensor.get_number();
+    const auto& mode = m_inputs.at("mode").get_string();
+    REQUIRE((mode == "utility" || mode == "teleop" || mode == "auto"));
+    DsSim::SetRobotMode(mode == "utility"  ? Mode::UTILITY
+                        : mode == "teleop" ? Mode::TELEOPERATED
+                                           : Mode::AUTONOMOUS);
+    DsSim::SetEnabled(Is(m_inputs, "enabled"));
+    DsSim::SetFmsAttached(Is(m_inputs, "fms"));
+    bool isThere = Is(m_inputs, "plugged_in");
+    PlugIn(isThere);
+    m_pad.SetFaceDownButton(isThere && Is(m_inputs, "button"));
+    m_updates = Is(m_inputs, "updates");
+    Dashboard();
+  }
+
+  /// What raptaboard sends.
+  void Dashboard() {
+    if (!Is(m_inputs, "dashboard")) {
+      m_topic = {};
+      return;
+    }
+    if (!m_topic) {
+      m_topic = m_isPage
+                    ? m_nt.GetStringTopic("/raptaboard/OpenPage")
+                          .Publish({.sendAll = true})
+                    : m_nt.GetStringTopic("/raptaboard/Checklists/Run")
+                          .PublishEx("json", json::object(), {.sendAll = true});
+    }
+    if (m_isPage) {
+      m_topic.Set(Is(m_inputs, "open") ? "test" : "");
+    } else {
+      m_topic.Set(json::object("id", "run", "turn", m_turn, "path",
+                               json::array("test"), "step", "step", "open",
+                               m_inputs.at("open"), "answered",
+                               m_inputs.at("answered"))
+                      .to_string());
+    }
+  }
+
+  json m_about;
+  bool m_isPage;
+  Mechanism& m_mechanism = Make("Mechanism");
+  json m_inputs = Parse(R"({"mode": "utility", "enabled": false, "fms": false,
+                            "button": false, "plugged_in": true, "sensor": 0,
+                            "open": true, "dashboard": true, "answered": false,
+                            "own_button": false, "taken": false,
+                            "updates": true})");
+  double m_sensor = 0;
+  wpi::nt::StringPublisher m_topic;
+  int m_turn = 1;
+};
+
+}  // namespace
+
+static void PlayFile(const std::string& name) {
+  auto cases = Parse(SharedFile(name));
+  REQUIRE(cases.get_array().size() > 10);
+  for (const auto& each : cases.get_array()) {
+    for (bool isPage : {false, true}) {
+      if (each.contains(isPage ? "page" : "step")) {
+        DYNAMIC_SECTION(each.at("name").get_string()
+                        << (isPage ? " (page)" : " (step)")) {
+          Player{each, isPage}.Play(each.at("timeline"));
+        }
       }
     }
   }
 }
 
-TEST_CASE("The shared checks") {
-  auto cases = Parse(SharedFile("checks.json"));
-  REQUIRE(cases.get_array().size() > 10);
-  for (const auto& each : cases.get_array()) {
-    DYNAMIC_SECTION(each.at("name").get_string()) { Play(each); }
-  }
-}
+TEST_CASE("The shared checks") { PlayFile("checks.json"); }
+
+TEST_CASE("The shared motor rules") { PlayFile("motors.json"); }
 
 static constexpr auto SETPOINT = "/Tunables/Flywheel/setpoint";
 static constexpr auto SPEED = "/Telemetry/Flywheel/speed";
@@ -162,7 +274,24 @@ static Page KeysPage() {
   return page;
 }
 
-static Checklist Lists(const Page& page) {
+static Motion Nothing(wpi::cmd::Subsystem& roller) {
+  return roller.Run([] {});
+}
+
+static Page ControlsPage(wpi::cmd::Subsystem& roller) {
+  wpi::Gamepad driver{1};
+  Page page{"controls", "Controls and a hint"};
+  page.Row(Label("Hands clear"));
+  page.Hint("Lights", Button::FACE_UP, 0);
+  page.Control("In", Nothing(roller), {0, Button::FACE_DOWN}, 2.5_s);
+  page.Control("Out", Nothing(roller),
+               {driver, Button::DPAD_LEFT, {.name = "driver", .label = "Left"}},
+               1_min, {.toggle = true});
+  page.Idle(Nothing(roller));
+  return page;
+}
+
+static Checklist Lists(const Page& page, wpi::cmd::Subsystem& roller) {
   auto no = [] { return false; };
   auto zero = [] { return 0.0; };
   Checklist feeder{"feeder",
@@ -183,6 +312,12 @@ static Checklist Lists(const Page& page) {
                 .verdict = Verdict::OPERATOR,
                 .widgets = std::vector<Widget>{}});
 
+  const ControllerButton spin{0, Button::RIGHT_BUMPER};
+  feeder.Run("spin", "Spin it", Nothing(roller), spin, 5_s,
+             {.check = Within(zero, 2000, 50, {.unit = "rpm"})});
+  feeder.Run("look", "Watch it", Nothing(roller), spin, 20_s,
+             {.ask = "Is it straight?", .toggle = true});
+
   Checklist after{"after-match",
                   "After a match",
                   {.when = When::MATCH, .page = page, .version = "3"}};
@@ -202,28 +337,21 @@ static Checklist Lists(const Page& page) {
   return after;
 }
 
-TEST_CASE_METHOD(Tables, "The sample is the same in every language") {
+TEST_CASE_METHOD(MotorTables, "The sample is the same in every language") {
   wpi::nt::MultiSubscriber everything{m_nt, {{"/raptaboard/"}}};
   auto rb = MakeRaptaboard("main @ 4a40603");
+  auto& roller = Make("Roller");
   auto page = WidgetsPage();
   rb.Add(page);
   rb.Add(KeysPage());
-  rb.Add(Lists(page));
+  rb.Add(ControlsPage(roller));
+  rb.Add(Lists(page, roller));
   rb.Menu("Auto mode",
           Chooser("/Tunables/Auto/", {.hint = "What autonomous runs"}));
   rb.Menu("Slow", Checkbox("/Tunables/Slow"));
   rb.Menu("Code", Info("/Telemetry/Code/version", {.row = 1, .warn = true}));
 
   auto expected = Parse(SharedFile("output.json"));
-  // What's still to come with motors.
-  expected.erase("/raptaboard/Pages/controls");
-  auto& steps = expected.at("/raptaboard/Checklists/Lists/feeder")
-                    .at("steps")
-                    .get_array();
-  REQUIRE(std::erase_if(steps, [](const json& step) {
-            return step.at("kind").get_string() == "run";
-          }) == 2);
-
   auto sent = json::object();
   for (const auto& topic : m_nt.GetTopics()) {
     auto name = topic.GetName();

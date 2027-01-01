@@ -1,7 +1,5 @@
-#include <exception>
 #include <format>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -11,118 +9,15 @@
 
 namespace raptaboard::detail {
 
-OpenStep::OpenStep(std::shared_ptr<StepData> step, wpi::units::second_t now,
-                   const Failures& failures)
-    : m_step{std::move(step)}, m_failures{failures}, m_looked{now} {
-  DoLook({.now = now});
-}
-
-void OpenStep::AddTo(json& says) const {
-  says["phase"] = m_phase == Phase::WAITING  ? "waiting"
-                  : m_phase == Phase::ASKING ? "asking"
-                                             : "done";
-  if (!m_message.empty()) {
-    says["message"] = m_message;
-  }
-  if (!m_found) {
-    return;
-  }
-  bool passed = Access::Passed(*m_found);
-  says["passed"] = passed;
-  if (const auto& measured = Access::Measured(*m_found); !measured.empty()) {
-    says["measured"] = measured;
-  }
-  if (const auto& why = Access::Reason(*m_found); !why.empty() && !passed) {
-    says["reason"] = why;
-  }
-  // What the sensor reads now, as it may go on after the check has passed.
-  if (auto reading = m_step->GetReading()) {
-    try {
-      if (auto amount = Access::Amount(*reading); !amount.empty()) {
-        says["reads"] = amount;
-      }
-    } catch (...) {
-      // It worked when the check looked.
-    }
-  }
-}
-
-void OpenStep::Update(wpi::units::second_t now, bool answered) {
-  if (IsDone()) {
-    return;
-  }
-  if (answered && m_phase == Phase::ASKING) {
-    // It carries on from here.
-    m_answered = true;
-    m_phase = Phase::WAITING;
-    m_message = "";
-  }
-  // Waiting for an answer doesn't use up the step's time.
-  bool isWaiting = m_phase == Phase::WAITING;
-  if (isWaiting) {
-    m_waited += now - m_looked;
-  }
-  m_looked = now;
-  bool isLast = m_step->limit && m_waited >= *m_step->limit && isWaiting;
-  DoLook({.now = now, .answered = m_answered, .last = isLast});
-  if (isLast && m_phase == Phase::WAITING) {
-    Decide(Progress::Fail("", std::format("Took longer than {} s",
-                                          NumberText(m_step->limit->value()))));
-  }
-}
-
-void OpenStep::DoLook(const Look& look) {
-  std::optional<Progress> says;
-  try {
-    if (!m_try) {
-      m_try = Access::Begin(*m_step->check)();
-    }
-    says = m_try(look);
-  } catch (...) {
-    auto words = Words(std::current_exception());
-    if (m_failures.IsStrict()) {
-      std::throw_with_nested(
-          std::runtime_error(std::format("The check of the step \"{}\" ({}) "
-                                         "fails: {}",
-                                         m_step->title, m_step->id, words)));
-    }
-    // It must not stop the robot's code.
-    m_error = "The check failed: " + words;
-    Decide(Progress::Fail("", m_error));
-    return;
-  }
-  switch (Access::GetKind(*says)) {
-    case Access::Kind::DONE:
-      Decide(*says);
-      break;
-    case Access::Kind::WAITING:
-      m_phase = Phase::WAITING;
-      m_message = Access::Message(*says);
-      break;
-    case Access::Kind::ASKING:
-      if (m_step->WhoDecides() == Verdict::ROBOT) {
-        m_answered = true;  // There's no question on the step.
-      } else if (!m_answered) {
-        m_phase = Phase::ASKING;
-        m_message = Access::Message(*says);
-      }
-      break;
-  }
-}
-
-void OpenStep::Decide(const Progress& found) {
-  m_found = found;
-  m_phase = Phase::DONE;
-  m_message = "";
-}
-
 ChecklistRunner::ChecklistRunner(wpi::nt::NetworkTableInstance nt,
                                  std::string_view code, Failures& failures,
-                                 std::function<void(const Page&)> addPage)
+                                 std::function<void(const Page&)> addPage,
+                                 std::function<void()> giveWay)
     : m_nt{nt},
       m_code{code},
       m_failures{failures},
       m_addPage{std::move(addPage)},
+      m_motors{failures, std::move(giveWay)},
       m_runTopic{nt.GetStringTopic("/raptaboard/Checklists/Run")
                      .SubscribeEx("json", "")},
       m_offer{nt.GetStringTopic("/raptaboard/Checklists/Offer").Publish()} {
@@ -145,6 +40,9 @@ void ChecklistRunner::Add(const Checklist& list) {
       shown["code"] = m_code;
     }
     texts.push_back(shown.to_string());
+  }
+  for (const auto& each : lists) {
+    OwnMotions(each);
   }
   for (const auto& page : AllPages(list)) {
     m_addPage(page);
@@ -169,8 +67,9 @@ void ChecklistRunner::Offer(const Checklist& list) {
 void ChecklistRunner::Update(wpi::units::second_t now) {
   ReadRun(now);
   if (m_open) {
-    m_open->Update(now, IsTrue(m_run, "answered"));
-    const auto& step = m_open->Step();
+    const auto& step = *m_open->Step();
+    m_open->Update(now, IsTrue(m_run, "answered"),
+                   step.IsRun() ? m_motors.Look(m_open->Step()) : Hands{});
     ShowReading(step);
     auto about = "step " + step.id;
     if (!m_open->Error().empty()) {
@@ -180,6 +79,10 @@ void ChecklistRunner::Update(wpi::units::second_t now) {
       m_failures.Clear(about);
     }
   }
+  // Until the step is closed, also while the operator answers: normal buttons
+  // stay off its subsystems.
+  m_motors.Follow(m_open && m_open->Step()->IsRun() ? m_open->Step() : nullptr,
+                  m_open && m_open->IsMoving());
   ShowStep();
 }
 
