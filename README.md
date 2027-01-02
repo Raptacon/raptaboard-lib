@@ -7,8 +7,7 @@ From Python, Java or C++, a robot can send raptaboard:
 - **Checklists:** step-by-step robot checks for the pit, where the robot checks its own sensors.
 - **Menus and messages:** the auto to run, which code is on the robot, and notifications.
 
-**Status: early preview.** Python works and is on [PyPI](https://pypi.org/project/raptaboardlib/), but some names will change before 0.1.0.
-Java is on Maven Central from 0.1.0a3, and C++ from 0.1.0a4.
+**Status: the first release,** for Python, Java and C++. It's tested in the simulator, and not on a robot yet: try a motor step with the robot on blocks first.
 
 Documentation: <https://raptacon.github.io/raptaboard-lib/>
 
@@ -22,11 +21,11 @@ For RobotPy 2027. In your robot project's `pyproject.toml`:
 
 ```toml
 [tool.robotpy]
-requires = ["raptaboardlib[commands]==0.1.0a5"]
+requires = ["raptaboardlib[commands]==0.1.0"]
 ```
 
 Then run `python -m robotpy sync` while you're online, and deploy as usual. `[commands]` adds commands2, for steps and buttons that
-run motors. Keep the exact version until you have time to update, as names still change.
+run motors. Keep the exact version until you have time to update.
 
 ## Install it (Java and C++)
 

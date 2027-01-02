@@ -54,8 +54,8 @@ docs/          the documentation site (book.toml)
 
 - **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
   a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). It takes our C++
-  builds too, since 0.1.0a4.
-  - **Java and C++ go in one upload,** so a version never has only one of them. 0.1.0a3 had only Java.
+  builds too.
+  - **Java and C++ go in one upload,** so a version never has only one of them.
   - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back. It refuses a version that's
     already published, so set the next one first.
   - Its token and the signing key are secrets of the `maven-central` environment, which the same owners approve. The token can expire.
@@ -65,20 +65,13 @@ docs/          the documentation site (book.toml)
     `.github/workflows/release.yml` tests and builds it, then waits for one of Raptacon's owners to approve it
     (the `pypi` and `maven-central` environments, in the repo's settings, list them).
   - A version can never be uploaded twice, not even after deleting it.
-  - **`0.1.0a1`** is an early preview, and keeps the name: PyPI gives a name to whoever uploads first.
 - **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
   ask once some do. The URL works without it.
 - **A vendordep is for one WPILib version** (`2027.1-1` for the first beta), so each breaking WPILib release needs one of ours, the kickoff release included.
 
 ## raptaboard and library versions
 
-raptaboard 0.8.0 ran a checklist only when the robot's format version was exactly the one it knows. With a published
-library, updating raptaboard could then stop a team's checklists. Before 0.1:
-
-1. raptaboard accepts a range of formats, and says which side to update when they don't match. *Done in
-   [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for 0.8.1.*
-2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
-3. The documentation has a table of which versions work together.
+What has to match is the format (`/raptaboard/Format`), not the versions. If it doesn't, raptaboard says which side to update.
 
 ## Tests
 
@@ -103,7 +96,7 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | --- | --- |
 | Pull request | formatting, tests 1 to 5, the examples and the C++ builds for SystemCore and Linux arm64, on Linux, in the containers WPILib vendor libraries use (`wpilib/systemcore-cross-debian`, `wpilib/aarch64-cross-debian`); and the documentation |
 | `main` | the same, then the documentation goes to GitHub Pages |
-| Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
+| Weekly | `weekly.yml`: Java and C++ with the newest WPILib release and its development build; Python with the newest RobotPy and raptaboard's `main`. For early warning |
 | Tag | build and test C++ on Windows and macOS runners (the only jobs that aren't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
 **Coverage:** each pull request gets a comment with how many lines and branches each language's tests run, compared with `main`, and a full report
@@ -147,7 +140,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central (the release job is written, 2027-01-01; to be tried).
 4. **C++:** the same. Pages, menus, steps, motors and the example robots are written (2027-01-01). Next: the release, with a Windows build.
 5. **The test toolbox** (written, 2027-01-01): `triggered` and `triggered_and_released` see a sensor change, whichever way round it reads, and [single-purpose parts](toolbox.md) do the
-   rest, with the team's own numbers. It's the main thing this library adds beside pages and controls. *To do before 0.1.0:* try the CAN parts on a real SystemCore.
+   rest, with the team's own numbers. It's the main thing this library adds beside pages and controls. *To do:* try the CAN parts and the motor steps on a real SystemCore.
    Later: a list of CAN devices.
 6. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 

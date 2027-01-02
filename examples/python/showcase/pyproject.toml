@@ -1,4 +1,4 @@
 [tool.robotpy]
 robotpy_version = "2027.1.0b1"
 components = ["commands2"]
-requires = ["raptaboardlib[commands]==0.1.0a5"]
+requires = ["raptaboardlib[commands]==0.1.0"]
