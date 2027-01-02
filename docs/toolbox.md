@@ -71,8 +71,11 @@ Three parts join them:
 - **`check_while(check, guard, ...)`** passes when the check does. It fails at once if a guard sees something wrong first.
 - **`start_from_cleared(check, cleared, "What to do")`** begins the check once a function of yours says it's clear.
 - **`watch_until_done(guard, ...)`** has no check. It goes on until the operator answers the step's question, with no time limit. What a guard saw is
-  shown right away, and it keeps counting, so the operator can go back and find the spot. It fails at the end if any guard saw something, even if all is
-  well again. Its step needs an `ask`: without one it's a mistake in the list, reported when the list is added.
+  shown right away, and it keeps counting, so the operator can go back and find the spot. Its step needs an `ask`: without one it's a mistake in the list,
+  reported when the list is added.
+
+**Failures latch.** Once a guard has seen something wrong, the step fails, even if all is well again a moment later. One short dropout is enough. To clear it,
+fix the cause and try the step again.
 
 The one-line tests for wiring and CAN are short for these:
 
@@ -92,7 +95,7 @@ one back, so it goes anywhere a signal does.
 | --- | --- |
 | `no_flicker(signal, changes=6, within_s=1)` | that many changes in that time. Both numbers are yours to give |
 | `no_change(signal, "The switch")` | a signal that changes from what it read at first: how often, and for how long at most |
-| `no_dropouts(signal, "The feeder")` | a signal that's false, at first too, such as whether a device answers. It counts the same way |
+| `no_dropouts(signal, "The feeder")` | a signal that goes false even once, such as whether a device answers, or is false at first. It counts the same way |
 | `no_can_errors(CAN_S0, ...)` | new packet errors (sent or received), or the bus shutting itself off, on any of these buses |
 | `no_increase("CANivore errors", count)` | a count of yours that goes up, such as the errors of a bus that WPILib doesn't know |
 
