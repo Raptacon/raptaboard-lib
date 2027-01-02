@@ -6,6 +6,7 @@ A change here breaks robots and dashboards in use: see "raptaboard and library v
 Tests written by Claude.
 """
 
+import importlib.metadata
 import json
 import re
 from pathlib import Path
@@ -19,6 +20,7 @@ from wpilib import Gamepad
 
 SENT = {
     "/raptaboard/Format",
+    "/raptaboard/Library",
     "/raptaboard/Pages/wheel",
     "/raptaboard/PageControls",
     "/raptaboard/Menus/on",
@@ -64,6 +66,20 @@ def test_what_the_library_sends(nt):
         assert SENT <= sent
     finally:
         run.close()
+
+
+def test_it_says_which_library_it_is(nt, monkeypatch):
+    library = nt.get_string_topic("/raptaboard/Library").subscribe("")
+    _rb = Raptaboard()
+    version = importlib.metadata.version("raptaboardlib")
+    assert library.get() == f"raptaboardlib {version} (Python)"
+
+    def not_installed(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+    _rb = Raptaboard()
+    assert library.get() == "raptaboardlib of unknown version (Python)"
 
 
 def test_no_other_spelling():

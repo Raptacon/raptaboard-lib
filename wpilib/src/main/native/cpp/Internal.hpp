@@ -58,6 +58,9 @@ bool IsTrue(const json& object, std::string_view key);
 /// The text of an object's part, or nothing.
 std::optional<std::string> TextIn(const json& object, std::string_view key);
 
+/// This library's version, which the build puts in (see build.gradle).
+extern const char* const VERSION;
+
 // raptaboard's list of widgets
 
 namespace catalog {

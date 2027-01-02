@@ -61,6 +61,7 @@ public final class Raptaboard {
   // Kept, as a topic goes away with its publisher.
   @SuppressWarnings("PMD.SingularField")
   private final IntegerPublisher m_format;
+  private final StringPublisher m_library;
 
   /**
    * Uses the robot's NetworkTables. Checklists' reports have the git branch and commit: in the simulator always, and on
@@ -98,6 +99,9 @@ public final class Raptaboard {
     m_failures = failures;
     m_format = nt.getIntegerTopic("/raptaboard/Format").publish();
     m_format.set(FORMAT);
+    // For raptaboard's problem reports.
+    m_library = nt.getStringTopic("/raptaboard/Library").publish();
+    m_library.set("raptaboardlib " + LibraryVersion.VERSION + " (Java)");
     m_values = new Values(failures);
     m_menus = new Menus(nt);
     m_elastic = new Elastic.Sender(nt);

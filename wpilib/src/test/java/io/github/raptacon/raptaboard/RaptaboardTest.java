@@ -64,6 +64,14 @@ class RaptaboardTest extends Tables {
   }
 
   @Test
+  void itSaysWhichLibraryItIs() {
+    raptaboard();
+    try (var library = m_nt.getStringTopic("/raptaboard/Library").subscribe("")) {
+      assertEquals("raptaboardlib " + System.getProperty("raptaboard.version") + " (Java)", library.get());
+    }
+  }
+
+  @Test
   void aNumberWithAUnit() {
     var rb = raptaboard();
     var speed = rb.publish("Shooter/speed", this::speed).unit("rpm");

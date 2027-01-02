@@ -64,11 +64,36 @@ processResources {
     }
 }
 
-// The same list for C++, which has no files in its library: as the text of a source file.
+// This library's version, which a robot tells raptaboard for its problem reports.
+def generateVersion = tasks.register('generateVersion') {
+    def folder = file("$buildDir/generated/version/java")
+    def version = libVersion
+    inputs.property 'version', version
+    outputs.dir folder
+    doLast {
+        def source = new File(folder, 'io/github/raptacon/raptaboard/LibraryVersion.java')
+        source.parentFile.mkdirs()
+        source.text = """\
+// Made by build.gradle from gradle.properties.
+package io.github.raptacon.raptaboard;
+
+final class LibraryVersion {
+  static final String VERSION = "${version}";
+
+  private LibraryVersion() {}
+}
+"""
+    }
+}
+sourceSets.main.java.srcDir generateVersion
+
+// The same list for C++, which has no files in its library: as the text of a source file. And this library's version.
 task generateCatalog {
     def list = file('../python/raptaboardlib/catalog.json')
     def folder = file("$buildDir/generated/native/cpp")
+    def version = libVersion
     inputs.file list
+    inputs.property 'version', version
     outputs.dir folder
     doLast {
         def text = groovy.json.JsonOutput.toJson(new groovy.json.JsonSlurper().parse(list))
@@ -81,6 +106,13 @@ extern const char* const TEXT;
 const char* const TEXT = R"json(${text})json";
 }  // namespace raptaboard::detail::catalog
 """
+        new File(folder, 'Version.cpp').text = """\
+// Made by build.gradle from gradle.properties.
+namespace raptaboard::detail {
+extern const char* const VERSION;
+const char* const VERSION = "${version}";
+}  // namespace raptaboard::detail
+"""
     }
 }
 
@@ -90,6 +122,7 @@ test {
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
     // The tests that every language shares.
     systemProperty 'raptaboard.conformance', file('../conformance').path
+    systemProperty 'raptaboard.version', libVersion
     inputs.dir '../conformance'
     inputs.file '../docs/api.md'
     testLogging {
@@ -224,6 +257,7 @@ model {
             tasks.withType(CppCompile) { dependsOn generateCatalog, generateDocsExample }
             // The tests that every language shares.
             cppCompiler.define 'RAPTABOARD_CONFORMANCE', "\"${file('../conformance').path.replace('\\', '/')}\""
+            cppCompiler.define 'RAPTABOARD_VERSION', "\"$libVersion\""
             // Stops the tests at memory used after it's gone, which otherwise often works by luck.
             // Only in the tests: they compile a copy of the library of their own.
             if (buildType.name == 'debug' && targetPlatform.name in ['linuxx86-64', 'osxuniversal']) {

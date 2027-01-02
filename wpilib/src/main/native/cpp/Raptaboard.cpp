@@ -205,10 +205,13 @@ class Raptaboard::Impl {
         m_deck{nt.GetStringTopic("/raptaboard/Deck/SelectedTab")
                    .Publish({.sendAll = true, .keepDuplicates = true})},
         m_format{nt.GetIntegerTopic("/raptaboard/Format").Publish()},
+        m_library{nt.GetStringTopic("/raptaboard/Library").Publish()},
         m_openPage{nt.GetStringTopic("/raptaboard/OpenPage").Subscribe("")},
         m_pageState{nt.GetStringTopic("/raptaboard/PageControls")
                         .PublishEx("json", detail::Object())} {
     m_format.Set(FORMAT);
+    // For raptaboard's problem reports.
+    m_library.Set(std::format("raptaboardlib {} (C++)", detail::VERSION));
   }
 
   void Add(const Page& page) {
@@ -325,6 +328,7 @@ class Raptaboard::Impl {
   std::set<std::string> m_stopped;
   // Kept, as a topic goes away with its publisher.
   wpi::nt::IntegerPublisher m_format;
+  wpi::nt::StringPublisher m_library;
   wpi::nt::StringSubscriber m_openPage;
   wpi::nt::StringPublisher m_pageState;
   std::string m_pageStateSent;

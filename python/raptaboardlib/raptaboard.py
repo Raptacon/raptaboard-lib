@@ -21,6 +21,7 @@ Example:
                 self.rb.update()
 """
 
+import importlib.metadata
 import json
 from collections.abc import Callable
 from typing import Any
@@ -41,6 +42,14 @@ from raptaboardlib.values import Values
 
 DECK_TAB = "/raptaboard/Deck/SelectedTab"
 """The topic that picks the Stream Deck's tab."""
+
+
+def _version() -> str:
+    try:
+        return importlib.metadata.version("raptaboardlib")
+    except importlib.metadata.PackageNotFoundError:
+        # Its files were copied into a project instead of installed.
+        return "of unknown version"
 
 
 class Raptaboard:
@@ -75,6 +84,9 @@ class Raptaboard:
         self._stopped: set[str] = set()
         self._format = self._nt.get_integer_topic("/raptaboard/Format").publish()
         self._format.set(FORMAT)
+        # For raptaboard's problem reports.
+        self._library = self._nt.get_string_topic("/raptaboard/Library").publish()
+        self._library.set(f"raptaboardlib {_version()} (Python)")
         self._pages: dict[str, Page] = {}
         self._page_topics: dict[str, ntcore.StringPublisher] = {}
         self._values = Values(self._failures)

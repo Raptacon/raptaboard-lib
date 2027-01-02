@@ -161,6 +161,7 @@ def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
         lambda: [s["kind"] for s in board.json("Checklists/Lists/after-match").get("steps", [])] == kinds,
     )
     until("and the menus", lambda: board.json("Menus/auto") and board.json("Menus/slow-driving"))
+    until("and which library it is", lambda: board.text("/raptaboard/Library").startswith("raptaboardlib "))
     if check:
         subprocess.run(check, check=True)
 

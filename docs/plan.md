@@ -77,7 +77,8 @@ library, updating raptaboard could then stop a team's checklists. Before 0.1:
 
 1. raptaboard accepts a range of formats, and says which side to update when they don't match. *Done in
    [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for 0.8.1.*
-2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
+2. The library says its name and version on NetworkTables (`/raptaboard/Library`), for raptaboard's problem reports. *Done here; raptaboard reads it from
+   the version after 0.8.1.*
 3. The documentation has a table of [which versions work together](versions.md). *Done.*
 
 ## Tests

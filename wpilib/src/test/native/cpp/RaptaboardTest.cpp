@@ -288,6 +288,8 @@ TEST_CASE("The usual Raptaboard finds the code and NetworkTables by itself") {
   Raptaboard rb;
   auto nt = wpi::nt::NetworkTableInstance::GetDefault();
   CHECK(nt.GetIntegerTopic("/raptaboard/Format").Subscribe(0).Get() > 0);
+  CHECK(nt.GetStringTopic("/raptaboard/Library").Subscribe("").Get() ==
+        "raptaboardlib " RAPTABOARD_VERSION " (C++)");
   Checklist list{"usual", "Usual"};
   list.Confirm("it", "Do it");
   rb.Add(list);
