@@ -1,12 +1,15 @@
 #include <cmath>
 #include <format>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <wpi/commands2/button/Trigger.hpp>
+#include <wpi/math/util/MathShared.hpp>
 #include <wpi/nt/MultiSubscriber.hpp>
 
 #include "MotorTables.hpp"
@@ -17,11 +20,17 @@
 
 using namespace raptaboard;
 
-static Check MakeCheck(const json& about, const double& sensor) {
+static Check CheckAlone(const json& about, const double& sensor) {
   const auto& [name, given] = *about.at("check").get_object().begin();
   auto number = [&sensor] { return sensor; };
-  auto isOn = [&sensor] { return sensor != 0; };
-  OnThenOffOptions options{.sticky = detail::IsTrue(about, "sticky")};
+  std::function<bool()> isOn = [&sensor] { return sensor != 0; };
+  if (auto filters = about.lookup("filter")) {
+    const auto& [filter, seconds] = *filters->get_object().begin();
+    wpi::units::second_t time{seconds.at(0).get_number()};
+    REQUIRE(filter == "debounced");
+    isOn = Debounced(isOn, time);
+  }
+  StickyOptions options{.sticky = detail::IsTrue(about, "sticky")};
   if (name == "within") {
     return Within(number, given.at(0).get_number(), given.at(1).get_number(),
                   {.unit = "rpm"});
@@ -29,12 +38,63 @@ static Check MakeCheck(const json& about, const double& sensor) {
     return Moved(number, given.at(0).get_number(), {.unit = "turns"});
   } else if (name == "seen") {
     return Seen(isOn);
+  } else if (name == "triggered") {
+    return Triggered(isOn);
+  } else if (name == "triggered_for") {
+    return TriggeredFor(isOn, wpi::units::second_t{given.at(0).get_number()});
+  } else if (name == "triggered_and_released") {
+    return TriggeredAndReleased(isOn, {.sticky = options.sticky});
   } else if (name == "beam_break") {
     return BeamBreak(isOn, options);
+  }
+  if (name == "through_range") {
+    return ThroughRange(number, given.at(0).get_number(),
+                        given.at(1).get_number(), {.unit = "turns"});
+  } else if (name == "sensor_wiring") {
+    return SensorWiring(isOn);
+  } else if (name == "can_wiring") {
+    return CanWiring({wpi::CANPort::CAN_S0});
   }
   INFO("this runner doesn't know " << name);
   REQUIRE(name == "pressed");
   return Pressed(isOn, options);
+}
+
+static std::vector<Guard> Guards(const json& about, const double& sensor) {
+  std::vector<Guard> guards;
+  auto all = about.lookup("guards");
+  if (!all) {
+    return guards;
+  }
+  for (const auto& [name, given] : all->get_object()) {
+    if (name == "no_flicker") {
+      guards.push_back(
+          NoFlicker([&sensor] { return sensor != 0; },
+                    static_cast<int>(given.at(0).get_number()),
+                    wpi::units::second_t{given.at(1).get_number()}));
+    } else if (name == "no_increase") {
+      guards.push_back(NoIncrease("Errors", [&sensor] { return sensor; }));
+    } else {
+      INFO("this runner doesn't know " << name);
+      REQUIRE(name == "no_can_errors");
+      guards.push_back(NoCanErrors({wpi::CANPort::CAN_S0}));
+    }
+  }
+  return guards;
+}
+
+static Check MakeCheck(const json& about, const double& sensor) {
+  auto guards = Guards(about, sensor);
+  if (about.at("check").contains("watch_until_done")) {
+    return WatchUntilDone(guards);
+  }
+  auto check = CheckAlone(about, sensor);
+  if (auto cleared = about.lookup("cleared")) {
+    check = StartFromCleared(check, [&sensor, value = cleared->get_bool()] {
+      return (sensor != 0) == value;
+    });
+  }
+  return guards.empty() ? check : CheckWhile(check, guards);
 }
 
 static bool Is(const json& about, std::string_view option) {
@@ -48,11 +108,31 @@ static wpi::units::second_t Limit(const json& about) {
 
 namespace {
 
+/// WPILib's filters go by its clock, which a robot has in common with this
+/// library.
+class SameClock : public wpi::math::MathShared {
+ public:
+  static inline const wpi::units::second_t* s_now = nullptr;
+
+  void ReportErrorV(std::string_view, std::format_args) override {}
+  void ReportWarningV(std::string_view, std::format_args) override {}
+  wpi::units::second_t GetTimestamp() override { return s_now ? *s_now : 0_s; }
+};
+
 class Player : public MotorTables {
  public:
   Player(const json& about, bool isPage)
       : m_about{about.at(isPage ? "page" : "step")}, m_isPage{isPage} {
+    SameClock::s_now = &m_now;
+    wpi::math::MathSharedStore::SetMathShared(std::make_unique<SameClock>());
     m_rb = MakeRaptaboard();
+    detail::CanCountsSource() = [this](wpi::CANPort) {
+      const auto& counts = m_inputs.at("can");
+      auto count = [&](size_t i) {
+        return static_cast<int>(counts.at(i).get_number());
+      };
+      return detail::CanCounts{count(0), count(1), count(2)};
+    };
     wpi::cmd::Trigger{[this] { return Is(m_inputs, "taken"); }}.WhileTrue(
         m_mechanism.Go("taken").WithInterruptBehavior(
             wpi::cmd::Command::InterruptionBehavior::CANCEL_INCOMING));
@@ -61,7 +141,8 @@ class Player : public MotorTables {
     for (const auto& [name, value] : m_about.get_object()) {
       INFO("this runner doesn't know " << name);
       REQUIRE(std::set<std::string>{"command", "check", "sticky", "ask",
-                                    "limit", "toggle", "idle"}
+                                    "limit", "toggle", "idle", "filter",
+                                    "guards", "cleared"}
                   .contains(name));
     }
     if (isPage) {
@@ -69,6 +150,11 @@ class Player : public MotorTables {
     } else {
       AddStep();
     }
+  }
+
+  ~Player() {
+    SameClock::s_now = nullptr;
+    detail::CanCountsSource() = detail::ReadCanCounts;
   }
 
   void Play(const json& timeline) {
@@ -197,6 +283,7 @@ class Player : public MotorTables {
   Mechanism& m_mechanism = Make("Mechanism");
   json m_inputs = Parse(R"({"mode": "utility", "enabled": false, "fms": false,
                             "button": false, "plugged_in": true, "sensor": 0,
+                            "can": [0, 0, 0],
                             "open": true, "dashboard": true, "answered": false,
                             "own_button": false, "taken": false,
                             "updates": true})");

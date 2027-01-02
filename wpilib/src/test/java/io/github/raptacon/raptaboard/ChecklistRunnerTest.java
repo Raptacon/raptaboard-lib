@@ -5,16 +5,20 @@ import static io.github.raptacon.raptaboard.PageTest.mistake;
 import static io.github.raptacon.raptaboard.Widgets.label;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Milliseconds;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.StringPublisher;
 import org.wpilib.simulation.AlertSim;
@@ -175,12 +179,18 @@ class ChecklistRunnerTest extends Tables {
     var readings = "/raptaboard/Checklists/Readings/arm/";
     try (var light = m_nt.getBooleanTopic(readings + "beam").subscribe(false)) {
       open("arm", "beam");
-      assertTrue(light.get());
-      // Stuck on: it failed, and the light still follows the sensor.
-      assertEquals(false, step().get("passed"));
+      // What it reads at first is clear, whichever way round it is.
+      assertFalse(light.get());
       m_beam = false;
       m_rb.update();
-      assertFalse(light.get());
+      assertTrue(light.get());
+      // Once it has passed, the light still follows the sensor.
+      for (boolean isBroken : new boolean[] {false, true}) {
+        m_beam = !isBroken;
+        m_rb.update();
+        assertEquals(true, step().get("passed"));
+        assertEquals(isBroken, light.get());
+      }
     }
     assertFalse(m_nt.getTopic(readings + "turn").exists(), "only the step it's at");
     open("arm", "turn");
@@ -267,5 +277,141 @@ class ChecklistRunnerTest extends Tables {
     assertEquals(
         List.of("Step \"Odd\" failed: The check failed: IllegalStateException: CAN timeout"), RaptaboardTest.alerts());
     AlertSim.resetData();
+  }
+
+  @Test
+  void aWiringTestNeedsAQuestion() {
+    var guard = noDropouts(() -> true);
+    for (var check :
+        List.of(
+            canWiring(CANPort.CAN_S0),
+            sensorWiring(() -> true),
+            watchUntilDone(guard),
+            checkWhile(watchUntilDone(guard), guard))) {
+      var rb = new Raptaboard("", m_nt, () -> m_now);
+      var list = new Checklist("wires", "Wires");
+      var step = list.watch("step", "Step", check);
+      var error = assertThrows(ChecklistException.class, () -> rb.add(list));
+      assertTrue(error.getMessage().contains("needs an ask"), error.getMessage());
+      step.ask("Done?");
+      rb.add(list);
+    }
+  }
+
+  @Test
+  void partsThatCantWorkAreRefused() {
+    for (Executable make :
+        List.<Executable>of(
+            () -> noCanErrors(),
+            () -> canWiring(),
+            () -> watchUntilDone(),
+            () -> checkWhile(beamBreak(() -> false)),
+            () -> noFlicker(() -> false, 1, 1),
+            () -> noFlicker(() -> false, 6, 0),
+            () -> throughRange(() -> 0, 5, 5),
+            () -> throughRange(() -> 0, 85, 5))) {
+      assertThrows(IllegalArgumentException.class, make);
+    }
+  }
+
+  @Test
+  void eachTryStartsFresh() {
+    var check = sensorWiring(() -> m_beam);
+    assertFalse(check.reading().m_light.getAsBoolean());
+    var first = check.begin();
+    first.look(new Look(0, false, false));
+    m_beam = true;
+    assertTrue(check.reading().m_light.getAsBoolean());
+    first.look(new Look(0.02, false, false));
+    m_beam = false;
+    var said = first.look(new Look(0.04, false, false));
+    assertEquals("The sensor changed 1×, longest 0.02 s", said.m_message);
+    assertEquals("No problems so far", check.begin().look(new Look(1, false, false)).m_message);
+  }
+
+  @Test
+  void theLightWhileItWaitsToBeCleared() {
+    m_beam = true;
+    var check = startFromCleared(beamBreak(() -> m_beam), () -> !m_beam, "Empty it");
+    var light = check.reading().m_light;
+    var first = check.begin();
+    assertEquals("Empty it", first.look(new Look(0, false, false)).m_message);
+    assertTrue(light.getAsBoolean());
+    m_beam = false;
+    assertEquals("Block the beam", first.look(new Look(1, false, false)).m_message);
+    assertFalse(light.getAsBoolean());
+    m_beam = true;
+    assertTrue(light.getAsBoolean());
+    // Another try, with the hand still there.
+    assertEquals("Empty it", check.begin().look(new Look(2, false, false)).m_message);
+    assertTrue(light.getAsBoolean());
+  }
+
+  @Test
+  void waitingToBeClearedKeepsTheRestOfTheCheck() {
+    assertNull(startFromCleared(seen(() -> false), () -> true).reading());
+    assertEquals("Moved", startFromCleared(moved(() -> 0, 1), () -> true).reading().m_title);
+    assertTrue(startFromCleared(sensorWiring(() -> true), () -> true).needsAsk());
+  }
+
+  @Test
+  void wordsOfTheirOwn() {
+    var top = triggered(() -> m_beam).title("Top").words("at the top", "away").trigger("Push it up");
+    assertEquals("Top", top.reading().m_title);
+    assertEquals("at the top", top.reading().m_on);
+    var look = top.begin();
+    assertEquals("Push it up", look.look(new Look(0, false, false)).m_message);
+    assertEquals("It never read at the top", look.look(new Look(1, false, true)).m_reason);
+  }
+
+  @Test
+  void aDropoutFromTheStartCountsAndAChangeDoesnt() {
+    assertEquals("The signal dropped out 1×, longest 0 s", noDropouts(() -> false).begin().look(0));
+    assertEquals("", noChange(() -> false).begin().look(0));
+  }
+
+  @Test
+  void aGuardKeepsTheChecksOwnWidget() {
+    var guard = noDropouts(() -> true);
+    assertEquals("Beam", checkWhile(beamBreak(() -> false), guard).reading().m_title);
+    assertNull(checkWhile(seen(() -> false), guard).reading());
+    assertEquals("Sensor", sensorWiring(() -> true).reading().m_title);
+  }
+
+  @Test
+  void aReadingThatIsntANumber() {
+    m_number = Double.NaN;
+    var range = throughRange(() -> m_number, 5, 85).begin();
+    assertEquals(
+        "Move it to 5 and 85. So far: no reading", range.look(new Look(0, false, false)).m_message);
+    var rise = noIncrease("Errors", () -> m_number).begin();
+    var said = new ArrayList<String>();
+    for (double value : new double[] {2, Double.NaN, 2, 5}) {
+      m_number = value;
+      said.add(rise.look(0));
+    }
+    assertEquals(List.of("", "", "", "Errors: up 3"), said);
+  }
+
+  @Test
+  void timesCanHaveUnits() {
+    m_beam = true;
+    var guard = noFlicker(() -> m_beam, 2, Milliseconds.of(500)).begin();
+    m_beam = false;
+    assertEquals("", guard.look(1));
+    m_beam = true;
+    assertEquals("The signal flickers: 2 changes in 0.5 s", guard.look(1.5));
+    m_beam = false;
+    var held = triggeredFor(() -> m_beam, Milliseconds.of(500)).hold("Stay").begin();
+    m_beam = true;
+    assertEquals("Stay", held.look(new Look(0, false, false)).m_message);
+    assertEquals("triggered for 0.5 s", held.look(new Look(0.5, false, false)).m_measured);
+    m_beam = false;
+    assertFalse(debounced(() -> m_beam, Milliseconds.of(50)).getAsBoolean());
+  }
+
+  @Test
+  void wpilibsCanStatusIsWhatItReads() {
+    assertEquals(new Checks.CanCounts(0, 0, 0), Checks.canCounts(CANPort.CAN_S0));
   }
 }

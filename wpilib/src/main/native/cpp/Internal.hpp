@@ -79,6 +79,20 @@ void CheckDataType(std::string_view kind, std::string_view type);
 
 }  // namespace catalog
 
+// Checks
+
+/// How often something went wrong on a CAN bus.
+struct CanCounts {
+  int receive = 0;
+  int transmit = 0;
+  int off = 0;
+};
+
+/// Reads WPILib's counts.
+CanCounts ReadCanCounts(wpi::CANPort bus);
+/// What the checks use. Tests put their own here.
+std::function<CanCounts(wpi::CANPort)>& CanCountsSource();
+
 // Widgets and pages
 
 /// Puts a setting in, whether or not the widget has it.
@@ -266,6 +280,12 @@ struct Access {
     return check.m_reading ? &*check.m_reading : nullptr;
   }
 
+  static bool NeedsAsk(const Check& check) { return check.m_needsAsk; }
+  static Check WithNeedsAsk(Check check, bool needsAsk) {
+    check.m_needsAsk = needsAsk;
+    return check;
+  }
+
   static bool IsNumber(const Reading& reading) {
     return static_cast<bool>(reading.m_number);
   }
@@ -273,6 +293,10 @@ struct Access {
     return reading.m_number();
   }
   static bool ReadLight(const Reading& reading) { return reading.m_light(); }
+  static Reading WithLight(Reading reading, std::function<bool()> read) {
+    reading.m_light = std::move(read);
+    return reading;
+  }
   /// The number with its unit, or nothing for a light.
   static std::string Amount(const Reading& reading);
   /// Shows it on its step.

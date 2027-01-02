@@ -12,6 +12,7 @@ import json
 
 import ntcore
 import pytest
+from wpilib import CANPort
 
 from raptaboardlib import (
     Checklist,
@@ -19,12 +20,26 @@ from raptaboardlib import (
     Page,
     Raptaboard,
     beam_break,
+    can_wiring,
+    check_while,
+    checks,
     graph,
     light,
     moved,
+    no_can_errors,
+    no_change,
+    no_dropouts,
+    no_flicker,
+    no_increase,
     number,
     pressed,
     seen,
+    sensor_wiring,
+    start_from_cleared,
+    through_range,
+    triggered,
+    triggered_and_released,
+    watch_until_done,
     within,
 )
 from raptaboardlib.checklists import SKIP_REASONS
@@ -326,14 +341,66 @@ class TestChecks:
         bench.wait(1)
         assert bench.at[0] == "waiting"
         sensor.value = False
-        bench.wait(0.4)
-        assert bench.at[0] == "waiting", "it has to stay off for a moment"
-        bench.wait(0.2)
+        bench.wait(0.1)
         passed, measured = bench.found
         assert passed and measured.startswith(f"{on} for 1.0 s, then ")
 
-    def test_a_beam_stuck_on_broken_fails_at_once(self):
-        assert Bench(one("watch", beam_break(Sensor(True)), ask="Broken?")).found[0] is False
+    def test_either_way_round(self):
+        beam = Sensor(True)
+        step = one("watch", beam_break(beam))
+        bench = Bench(step)
+        bench.wait(1)
+        reading = step.steps[0].reading
+        assert (bench.at, reading.read()) == (("waiting", "Block the beam"), False)
+        beam.value = False
+        bench.wait(1)
+        assert (bench.at, reading.read()) == (("waiting", "Now take your hand out"), True)
+        beam.value = True
+        bench.wait(0.1)
+        assert bench.found[0]
+
+    def test_the_light_while_it_waits_to_be_cleared(self):
+        beam = Sensor(True)
+        step = one("watch", start_from_cleared(beam_break(beam), lambda: not beam(), "Empty it"), limit_s=1)
+        bench, light = Bench(step), step.steps[0].reading.read
+        assert (bench.at, light()) == (("waiting", "Empty it"), True)
+        beam.value = False
+        bench.wait(0.1)
+        assert (bench.at, light()) == (("waiting", "Block the beam"), False)
+        beam.value = True
+        bench.wait(0.1)
+        assert light() is True
+        # Another try, with the hand still there.
+        bench.open_again()
+        bench.wait(0.1)
+        assert (bench.at, light()) == (("waiting", "Empty it"), True)
+        bench.wait(1)
+        assert bench.found == (False, "It was never cleared")
+
+    def test_waiting_to_be_cleared_keeps_the_rest_of_the_check(self):
+        assert start_from_cleared(seen(Sensor(False)), Sensor(True)).reading is None
+        turned = moved(Sensor(0), at_least=1)
+        assert start_from_cleared(turned, Sensor(True)).reading is turned.reading
+        with pytest.raises(ChecklistError, match="needs an ask"):
+            one("watch", start_from_cleared(sensor_wiring(Sensor(True)), Sensor(True)))
+
+    def test_words_of_their_own(self):
+        magnet = Sensor(False)
+        words = {"title": "Top", "on": "at the top", "off": "away", "trigger": "Push it up"}
+        bench = Bench(one("watch", triggered(magnet, **words), limit_s=1))
+        assert bench.step.reading.title == "Top"
+        assert bench.at == ("waiting", "Push it up")
+        bench.wait(1.1)
+        assert bench.found == (False, "It never read at the top")
+        bench = Bench(one("watch", triggered_and_released(magnet, hold="Stay", release="Down", **words), ask="Lit?"))
+        magnet.value = True
+        bench.wait(0.1)
+        assert bench.at == ("asking", "Stay")
+        bench.yes()
+        assert bench.at == ("waiting", "Down")
+        magnet.value = False
+        bench.wait(0.1)
+        assert bench.found[1].startswith("at the top for ")
 
     def test_the_question_comes_while_the_beam_is_blocked(self):
         beam = Sensor(False)
@@ -387,22 +454,89 @@ class TestChecks:
         bench.yes()
         assert bench.found == (True, "broken for 1.0 s, then clear")
 
-    def test_a_flickering_signal_fails(self):
+    def test_flickering_fails_only_with_a_guard(self):
         beam = Sensor(False)
-        bench = Bench(one("watch", beam_break(beam)))
+        plain = Bench(one("watch", beam_break(beam), ask="Broken?"))
+        guard = no_flicker(beam, changes=6, within_s=1)
+        guarded = Bench(one("watch", check_while(beam_break(beam), guard), ask="Broken?"))
         for value in (True, False) * 3:
             beam.value = value
-            bench.wait(0.04)
-        assert "flickers" in bench.found[1]
-        # Also when the operator is quick to say yes.
-        bench = Bench(one("watch", beam_break(beam), ask="Broken?"))
-        beam.value = True
-        bench.wait(0.04)
-        bench.yes()
-        for value in (False, True) * 3:
-            beam.value = value
-            bench.wait(0.04)
-        assert "flickers" in bench.found[1]
+            plain.wait(0.04)
+            guarded.wait(0.04)
+        assert plain.found is None
+        assert guarded.found == (False, "The signal flickers: 6 changes in 1 s")
+
+    def test_a_wiring_test_needs_a_question(self):
+        guard = no_dropouts(Sensor(True))
+        for check in (
+            can_wiring(CANPort.CAN_S0),
+            sensor_wiring(Sensor(True)),
+            watch_until_done(guard),
+            check_while(watch_until_done(guard), guard),
+        ):
+            with pytest.raises(ChecklistError, match="needs an ask"):
+                one("watch", check)
+            one("watch", check, ask="Done?")
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: no_can_errors(),
+            lambda: can_wiring(),
+            lambda: watch_until_done(),
+            lambda: check_while(beam_break(Sensor(False))),
+            lambda: no_flicker(Sensor(False), changes=1, within_s=1),
+            lambda: no_flicker(Sensor(False), changes=6, within_s=0),
+            lambda: through_range(Sensor(0), 5, 5),
+            lambda: through_range(Sensor(0), 85, 5),
+        ],
+    )
+    def test_parts_that_cant_work_are_refused(self, make):
+        with pytest.raises(ValueError):
+            make()
+
+    def test_each_try_starts_fresh(self):
+        sensor = Sensor(True)
+        step = one("watch", sensor_wiring(sensor), ask="Done?")
+        bench = Bench(step)
+        sensor.value = False
+        bench.wait(0.1)
+        sensor.value = True
+        bench.wait(0.1)
+        assert "changed 1" in bench.at[1]
+        bench = Bench(step)
+        bench.wait(0.1)
+        assert bench.at == ("asking", "No problems so far")
+
+    def test_a_guard_keeps_the_checks_own_widget(self):
+        guard = no_dropouts(Sensor(True))
+        assert check_while(beam_break(Sensor(False)), guard).reading.title == "Beam"
+        assert check_while(seen(Sensor(False)), guard).reading is None
+        assert sensor_wiring(Sensor(True)).reading.title == "Sensor"
+
+    def test_a_reading_that_isnt_a_number(self):
+        nan = float("nan")
+        angle = Sensor(nan)
+        bench = Bench(one("watch", through_range(angle, 5, 85), limit_s=1))
+        bench.wait(0.1)
+        assert bench.at[1] == "Move it to 5 and 85. So far: no reading"
+        bench.wait(1)
+        assert bench.found == (False, "It has to reach 5 and 85")
+        count = Sensor(nan)
+        look = no_increase("Errors", count)()
+        said = []
+        for value in (2, nan, 2, 5):
+            count.value = value
+            said.append(look(0))
+        assert said == ["", "", "", "Errors: up 3"]
+
+    def test_a_dropout_from_the_start_counts_and_a_change_doesnt(self):
+        sensor = Sensor(False)
+        assert no_dropouts(sensor)()(0) == "The signal dropped out 1\u00d7, longest 0 s"
+        assert no_change(sensor)()(0) == ""
+
+    def test_wpilibs_can_status_is_what_it_reads(self):
+        assert checks._can_status(CANPort.CAN_S0) == (0, 0, 0)
 
     def test_clear_just_before_the_time_is_up_passes(self):
         beam = Sensor(False)
@@ -562,12 +696,16 @@ class TestOnNetworkTables:
         )
         shown = nt.get_boolean_topic(light).subscribe(False)
         dashboard.open("beam", ["arm"])
-        assert shown.get()
-        # Stuck on: it failed, and the light still follows the sensor.
-        assert dashboard.read("Checklists/Step")["passed"] is False
+        assert not shown.get(), "what it reads at first is clear, whichever way round it is"
         beam.value = False
         rb.update()
-        assert not shown.get()
+        assert shown.get()
+        # Once it has passed, the light still follows the sensor.
+        for broken in (False, True):
+            beam.value = not broken
+            rb.update()
+            assert dashboard.read("Checklists/Step")["passed"] is True
+            assert shown.get() is broken
         assert not nt.get_topic(number).exists(), "only the step it's at"
         dashboard.open("turn", ["arm"])
         moved_so_far = nt.get_double_topic(number).subscribe(-1.0)

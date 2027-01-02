@@ -45,4 +45,13 @@ public interface Check {
   default Reading reading() {
     return null;
   }
+
+  /**
+   * Whether it goes on until the operator answers, so that its step has to have a question.
+   *
+   * @return whether it needs one
+   */
+  default boolean needsAsk() {
+    return false;
+  }
 }

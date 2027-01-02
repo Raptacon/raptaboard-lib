@@ -200,6 +200,10 @@ def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
     until("then the hand comes out", step(message="Now take your hand out"))
     robot.blocked = False
     until("and the step passes", step(phase="done", passed=True))
+    board.step(["after-match", "feeder"], "wires")
+    until("the wiring step watches the CAN bus", step(phase="asking", message="No problems so far"))
+    board.step(["after-match", "feeder"], "wires", answered=True)
+    until("and passes without errors", step(phase="done", passed=True))
     board.step(["after-match"], "spin")
     until("the flywheel step is ready", step(phase="ready"))
     robot.a = True

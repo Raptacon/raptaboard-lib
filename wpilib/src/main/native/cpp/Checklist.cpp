@@ -175,6 +175,12 @@ void AddDecided(json& shown, const StepData& step, const std::string& where) {
         "{}: this verdict {}.", where,
         IsBlank(step.ask) ? "needs a question" : "has no question"));
   }
+  if (verdict == Verdict::ROBOT && step.check &&
+      Access::NeedsAsk(*step.check)) {
+    throw ChecklistError(
+        where +
+        " needs an ask: this check goes on until the operator answers.");
+  }
   if (step.limit && !(*step.limit > 0_s && *step.limit <= MOST_LIMIT)) {
     throw ChecklistError(std::format(
         "{}: the limit is more than 0 and at most {} s, not {}.", where,

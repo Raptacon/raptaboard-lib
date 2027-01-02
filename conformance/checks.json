@@ -4,13 +4,34 @@
    "timeline": [
      {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
      {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 2, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+     {"at": 1.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
    ]},
-  {"name": "A beam break that's broken from the start fails",
+  {"name": "Which way round it reads makes no difference",
    "step": {"check": {"beam_break": []}},
    "timeline": [
-     {"at": 0, "sensor": true, "expect": {"phase": "done", "passed": false, "measured": "broken from the start", "reason": "It read broken before anyone touched it"}}
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 1.5, "sensor": true, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+   ]},
+  {"name": "Triggered is enough for some",
+   "step": {"check": {"triggered": []}},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "triggered", "reason": null}}
+   ]},
+  {"name": "One that's never triggered fails at the limit",
+   "step": {"check": {"triggered": []}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "stayed released", "reason": "It never read triggered"}}
+   ]},
+  {"name": "Triggered and released, in words for any sensor",
+   "step": {"check": {"triggered_and_released": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep it triggered"}},
+     {"at": 1.5, "answered": true, "expect": {"phase": "waiting", "message": "Now release it"}},
+     {"at": 2, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "triggered for 1.5 s, then released", "reason": null}}
    ]},
   {"name": "One that never changes fails at the limit",
    "step": {"check": {"beam_break": []}, "limit": 2},
@@ -31,16 +52,14 @@
      {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
      {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep the beam blocked"}},
      {"at": 1.5, "answered": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 2, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 2.5, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.5 s, then clear", "reason": null}}
+     {"at": 2, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.5 s, then clear", "reason": null}}
    ]},
   {"name": "Or after it, for one person alone",
    "step": {"check": {"beam_break": []}, "ask": true, "sticky": true},
    "timeline": [
      {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
      {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 2, "expect": {"phase": "asking", "message": "Seen: broken for 1.0 s, then clear"}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "asking", "message": "Seen: broken for 1.0 s, then clear"}},
      {"at": 3, "answered": true, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
    ]},
   {"name": "Waiting for an answer doesn't use up the time",
@@ -49,27 +68,47 @@
      {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
      {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep the beam blocked"}},
      {"at": 5, "answered": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 5.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
-     {"at": 6, "expect": {"phase": "done", "passed": true}}
+     {"at": 5.5, "sensor": false, "expect": {"phase": "done", "passed": true}}
    ]},
-  {"name": "A flickering signal is a wiring fault",
-   "step": {"check": {"beam_break": []}},
+  {"name": "How often a beam flickers is nobody's business until they ask",
+   "step": {"check": {"beam_break": []}, "ask": true},
    "timeline": [
-     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
      {"at": 0.5, "sensor": true},
      {"at": 0.6, "sensor": false},
      {"at": 0.7, "sensor": true},
      {"at": 0.8, "sensor": false},
      {"at": 0.9, "sensor": true},
-     {"at": 1, "sensor": false, "expect": {"phase": "done", "passed": false, "measured": "6 changes in a second", "reason": "The signal flickers: check the wiring"}}
+     {"at": 1, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}}
+   ]},
+  {"name": "A guard fails a flickering signal",
+   "step": {"check": {"beam_break": []}, "ask": true, "guards": {"no_flicker": [6, 0.5]}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.6, "sensor": false},
+     {"at": 0.7, "sensor": true},
+     {"at": 0.8, "sensor": false},
+     {"at": 0.9, "sensor": true},
+     {"at": 1, "sensor": false, "expect": {"phase": "done", "passed": false, "reason": "The signal flickers: 6 changes in 0.5 s"}}
+   ]},
+  {"name": "One that flickers less than that is fine",
+   "step": {"check": {"beam_break": []}, "ask": true, "guards": {"no_flicker": [6, 0.4]}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.6, "sensor": false},
+     {"at": 0.7, "sensor": true},
+     {"at": 0.8, "sensor": false},
+     {"at": 0.9, "sensor": true},
+     {"at": 1, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}}
    ]},
   {"name": "A switch works the same, in its own words",
    "step": {"check": {"pressed": []}},
    "timeline": [
      {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Press the switch"}},
      {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
-     {"at": 1.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
-     {"at": 2, "expect": {"phase": "done", "passed": true, "measured": "pressed for 1.0 s, then released", "reason": null}}
+     {"at": 1.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "pressed for 1.0 s, then released", "reason": null}}
    ]},
   {"name": "Moving counts from where the step began, either way",
    "step": {"check": {"moved": [1]}},
@@ -118,5 +157,130 @@
    "timeline": [
      {"at": 0, "sensor": false, "expect": {"phase": "waiting"}},
      {"at": 60, "expect": {"phase": "waiting"}}
+   ]},
+  {"name": "A check with a guard passes as it does alone",
+   "step": {"check": {"pressed": []}, "guards": {"no_flicker": [6, 1]}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Press the switch"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 1.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "pressed for 1.0 s, then released", "reason": null}}
+   ]},
+  {"name": "Triggered for a while, without a break, whichever way round",
+   "step": {"check": {"triggered_for": [0.3]}},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "waiting", "message": "Keep it triggered"}},
+     {"at": 0.7, "sensor": true, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 1, "sensor": false, "expect": {"phase": "waiting", "message": "Keep it triggered"}},
+     {"at": 1.3},
+     {"at": 1.4, "expect": {"phase": "done", "passed": true, "measured": "triggered for 0.3 s", "reason": null}}
+   ]},
+  {"name": "Never long enough fails at the limit, with the longest",
+   "step": {"check": {"triggered_for": [0.5]}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.7, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "triggered for 0.18 s", "reason": "It has to stay triggered for 0.5 s"}}
+   ]},
+  {"name": "It waits until the sensor is cleared, and only then begins",
+   "step": {"check": {"beam_break": []}, "cleared": false},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Clear the sensor first"}},
+     {"at": 1, "sensor": false, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 1.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 2.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+   ]},
+  {"name": "One that's clear already begins at once",
+   "step": {"check": {"triggered": []}, "cleared": true},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "done", "passed": true}}
+   ]},
+  {"name": "Never cleared fails at the limit",
+   "step": {"check": {"triggered": []}, "cleared": false, "limit": 1},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Clear the sensor first"}},
+     {"at": 1, "expect": {"phase": "done", "passed": false, "measured": null, "reason": "It was never cleared"}}
+   ]},
+  {"name": "Debounced: a short gap isn't letting go",
+   "step": {"check": {"pressed": []}, "filter": {"debounced": [0.3]}},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Press the switch"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.9, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 1.2, "sensor": false, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 1.4, "sensor": true, "expect": {"phase": "waiting", "message": "Now let go of the switch"}},
+     {"at": 1.8, "sensor": false},
+     {"at": 2.2, "expect": {"phase": "done", "passed": true}}
+   ]},
+  {"name": "Through its range means both ends, in any order",
+   "step": {"check": {"through_range": [5, 85]}},
+   "timeline": [
+     {"at": 0, "sensor": 20, "expect": {"phase": "waiting", "message": "Move it to 5 turns and 85 turns. So far: 20 turns to 20 turns"}},
+     {"at": 0.5, "sensor": 86, "expect": {"phase": "waiting", "message": "Move it to 5 turns. So far: 20 turns to 86 turns"}},
+     {"at": 1, "sensor": 40, "expect": {"phase": "waiting", "message": "Move it to 5 turns. So far: 20 turns to 86 turns"}},
+     {"at": 1.5, "sensor": 5, "expect": {"phase": "done", "passed": true, "measured": "5 turns to 86 turns", "reason": null}}
+   ]},
+  {"name": "One that sticks fails at the limit, with how far it got",
+   "step": {"check": {"through_range": [5, 85]}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": 4, "expect": {"phase": "waiting", "message": "Move it to 85 turns. So far: 4 turns to 4 turns"}},
+     {"at": 0.5, "sensor": 40, "expect": {"phase": "waiting", "message": "Move it to 85 turns. So far: 4 turns to 40 turns"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "4 turns to 40 turns", "reason": "It has to reach 85 turns"}}
+   ]},
+  {"name": "A sensor's wires are fine until the operator is done, with no time limit",
+   "step": {"check": {"sensor_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 30, "answered": true, "expect": {"phase": "done", "passed": true, "reason": null}}
+   ]},
+  {"name": "It counts every change, and fails once the operator is done",
+   "step": {"check": {"sensor_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 0.5, "sensor": false},
+     {"at": 0.7, "sensor": true, "expect": {"phase": "asking", "message": "The sensor changed 1\u00d7, longest 0.2 s"}},
+     {"at": 1, "sensor": false},
+     {"at": 1.5, "sensor": true, "expect": {"phase": "asking", "message": "The sensor changed 2\u00d7, longest 0.5 s"}},
+     {"at": 3, "answered": true, "expect": {"phase": "done", "passed": false, "measured": null, "reason": "The sensor changed 2\u00d7, longest 0.5 s"}}
+   ]},
+  {"name": "A sensor that reads false until it's triggered is no different",
+   "step": {"check": {"sensor_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.7, "sensor": false, "expect": {"phase": "asking", "message": "The sensor changed 1\u00d7, longest 0.2 s"}},
+     {"at": 1, "answered": true, "expect": {"phase": "done", "passed": false}}
+   ]},
+  {"name": "Old CAN errors don't count",
+   "step": {"check": {"can_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "can": [7, 8, 1], "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 1, "answered": true, "expect": {"phase": "done", "passed": true}}
+   ]},
+  {"name": "New ones do, though the bus's own count goes down again",
+   "step": {"check": {"can_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "can": [7, 0, 1], "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 0.5, "can": [9, 8, 1], "expect": {"phase": "asking", "message": "CAN_S0: error count up 10"}},
+     {"at": 1, "can": [0, 0, 1], "expect": {"phase": "asking", "message": "CAN_S0: error count up 10"}},
+     {"at": 1.5, "can": [0, 8, 2], "expect": {"phase": "asking", "message": "CAN_S0: error count up 18, shut itself off 1\u00d7"}},
+     {"at": 2, "answered": true, "expect": {"phase": "done", "passed": false, "reason": "CAN_S0: error count up 18, shut itself off 1\u00d7"}}
+   ]},
+  {"name": "Guards together: each says its own, and what one saw stays",
+   "step": {"check": {"watch_until_done": []}, "ask": true, "guards": {"no_flicker": [2, 0.5], "no_increase": []}},
+   "timeline": [
+     {"at": 0, "sensor": 0, "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 0.5, "sensor": 3, "expect": {"phase": "asking", "message": "Errors: up 3"}},
+     {"at": 0.8, "sensor": 0, "expect": {"phase": "asking", "message": "The signal flickers: 2 changes in 0.5 s; Errors: up 3"}},
+     {"at": 2, "answered": true, "expect": {"phase": "done", "passed": false, "reason": "The signal flickers: 2 changes in 0.5 s; Errors: up 3"}}
+   ]},
+  {"name": "A guard stops motors too",
+   "step": {"command": true, "check": {"within": [2000, 50]}, "guards": {"no_can_errors": []}},
+   "timeline": [
+     {"at": 0, "enabled": true, "expect": {"phase": "ready", "motor": "off"}},
+     {"at": 0.5, "button": true, "expect": {"phase": "running", "motor": "on"}},
+     {"at": 1, "can": [0, 8, 0], "expect": {"phase": "done", "passed": false, "reason": "CAN_S0: error count up 8", "motor": "off"}}
    ]}
 ]
