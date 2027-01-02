@@ -61,7 +61,7 @@ docs/          the documentation site (book.toml)
   - Its token and the signing key are secrets of the `maven-central` environment, which the same owners approve. The token can expire.
 - **The vendordep file** is on each GitHub release, and the documentation's site has the newest one's.
 - **PyPI** through trusted publishing, so there's no password to keep.
-  - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, merge, then push a tag with it, such as `v0.1.0`.
+  - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, add it to `docs/versions.md`, merge, then push a tag with it, such as `v0.1.0`.
     `.github/workflows/release.yml` tests and builds it, then waits for one of Raptacon's owners to approve it
     (the `pypi` and `maven-central` environments, in the repo's settings, list them).
   - A version can never be uploaded twice, not even after deleting it.
@@ -78,7 +78,7 @@ library, updating raptaboard could then stop a team's checklists. Before 0.1:
 1. raptaboard accepts a range of formats, and says which side to update when they don't match. *Done in
    [raptaboard #246](https://github.com/tuffinmuffin/raptaboard/pull/246), for 0.8.1.*
 2. The library says its name and version on NetworkTables, for raptaboard's problem reports.
-3. The documentation has a table of which versions work together.
+3. The documentation has a table of [which versions work together](versions.md). *Done.*
 
 ## Tests
 
@@ -103,7 +103,7 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | --- | --- |
 | Pull request | formatting, tests 1 to 5, the examples and the C++ builds for SystemCore and Linux arm64, on Linux, in the containers WPILib vendor libraries use (`wpilib/systemcore-cross-debian`, `wpilib/aarch64-cross-debian`); and the documentation |
 | `main` | the same, then the documentation goes to GitHub Pages |
-| Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
+| Weekly | `weekly.yml`: Java and C++ with the newest WPILib release and its development build; Python with the newest RobotPy and raptaboard's `main`. For early warning |
 | Tag | build and test C++ on Windows and macOS runners (the only jobs that aren't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
 **Coverage:** each pull request gets a comment with how many lines and branches each language's tests run, compared with `main`, and a full report

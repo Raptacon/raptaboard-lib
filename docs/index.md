@@ -10,6 +10,7 @@ Java is on Maven Central from 0.1.0a3, and C++ from 0.1.0a4.
   [write a first checklist](https://tuffinmuffin.github.io/raptaboard/guide/writing-checklists.html) in Python, in raptaboard's book.
 - **Install it in Java or C++:** in WPILib VS Code, choose **Manage Vendor Libraries**, then **Install new libraries (online)**, and paste
   `https://raptacon.github.io/raptaboard-lib/RaptaboardLib.json`.
+- [Which versions work together](versions.md): this library, raptaboard, and WPILib or RobotPy.
 - [The API](api.md): the same robot in all three languages.
 - [Example robots](https://github.com/Raptacon/raptaboard-lib/tree/main/examples): a small one to start from, and one with everything.
 - [The plan](plan.md): what gets built, in which order, and how it's tested and published.

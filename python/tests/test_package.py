@@ -36,6 +36,11 @@ def test_the_examples_use_this_version():
         assert versions == [importlib.metadata.version("raptaboardlib")], example
 
 
+def test_the_table_of_versions_has_this_one():
+    table = (Path(__file__).parents[2] / "docs" / "versions.md").read_text(encoding="utf-8")
+    assert f"| {importlib.metadata.version('raptaboardlib')} |" in table
+
+
 def test_it_needs_no_command_framework():
     """Only steps and buttons that run motors do."""
     code = """
