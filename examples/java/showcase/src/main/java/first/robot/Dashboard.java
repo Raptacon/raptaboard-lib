@@ -1,6 +1,7 @@
 package first.robot;
 
 import static io.github.raptacon.raptaboard.Checks.beamBreak;
+import static io.github.raptacon.raptaboard.Checks.canWiring;
 import static io.github.raptacon.raptaboard.Checks.seen;
 import static io.github.raptacon.raptaboard.Checks.within;
 import static io.github.raptacon.raptaboard.Widgets.choice;
@@ -23,6 +24,7 @@ import io.github.raptacon.raptaboard.Raptaboard;
 import io.github.raptacon.raptaboard.When;
 import org.wpilib.driverstation.Gamepad.Button;
 import org.wpilib.driverstation.RobotState;
+import org.wpilib.hardware.bus.CANPort;
 
 /** Everything the showcase puts on the dashboard: one page, two checklists and the menus. */
 final class Dashboard {
@@ -59,6 +61,10 @@ final class Dashboard {
     list.watch("beam", "Block the feeder's beam", beamBreak(feeder::isBlocked))
         .text("Put a hand in the feeder, and take it out again.")
         .ask("Does the light say broken?");
+    // Any new error on the bus fails it. The operator says when they're done.
+    list.watch("wires", "Move the feeder's CAN wires", canWiring(CANPort.CAN_S0))
+        .text("One section at a time, and the plugs.")
+        .ask("Did you move them all?");
     list.run("feed", "Run the feeder", motion(feeder.feed()), A, 10).ask("Do the wheels turn inwards?");
     return list;
   }

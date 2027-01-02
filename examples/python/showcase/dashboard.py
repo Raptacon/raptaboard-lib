@@ -1,7 +1,7 @@
 """Everything the showcase puts on the dashboard: one page, two checklists and the menus."""
 
 import wpilib
-from wpilib import Gamepad
+from wpilib import CANPort, Gamepad
 
 from mechanisms import Feeder, Flywheel
 from raptaboardlib import (
@@ -9,6 +9,7 @@ from raptaboardlib import (
     Page,
     Raptaboard,
     beam_break,
+    can_wiring,
     checkbox,
     choices,
     chooser,
@@ -57,6 +58,14 @@ def feeder_list(feeder: Feeder) -> Checklist:
         beam_break(feeder.blocked),
         "Put a hand in the feeder, and take it out again.",
         ask="Does the light say broken?",
+    )
+    # Any new error on the bus fails it. The operator says when they're done.
+    checklist.watch(
+        "wires",
+        "Move the feeder's CAN wires",
+        can_wiring(CANPort.CAN_S0),
+        "One section at a time, and the plugs.",
+        ask="Did you move them all?",
     )
     checklist.run("feed", "Run the feeder", feeder.feed(), button=A, limit_s=10, ask="Do the wheels turn inwards?")
     return checklist

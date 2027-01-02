@@ -2,6 +2,7 @@
 
 #include <raptaboard/CommandsV2.hpp>
 #include <wpi/driverstation/RobotState.hpp>
+#include <wpi/hardware/bus/CANPort.hpp>
 
 using namespace raptaboard;
 
@@ -39,6 +40,11 @@ Checklist dashboard::FeederList(Feeder& feeder) {
              BeamBreak([&] { return feeder.IsBlocked(); }),
              {.ask = "Does the light say broken?",
               .text = "Put a hand in the feeder, and take it out again."});
+  // Any new error on the bus fails it. The operator says when they're done.
+  list.Watch("wires", "Move the feeder's CAN wires",
+             CanWiring({wpi::CANPort::CAN_S0}),
+             {.ask = "Did you move them all?",
+              .text = "One section at a time, and the plugs."});
   list.Run("feed", "Run the feeder", feeder.Feed(), A(), 10_s,
            {.ask = "Do the wheels turn inwards?"});
   return list;
