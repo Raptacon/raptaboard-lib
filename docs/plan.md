@@ -148,6 +148,8 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
 4. **C++:** the same. Pages, menus, steps, motors and the example robots are written (2027-01-01). Next: the release, with a Windows build.
 5. **Before 0.1.0:** look again at how `beam_break` and `pressed` judge a signal, in every language. Their job is to see a sensor go on and then off. Now they also
    call 6 changes in a second a wiring fault, and only count it as off after 0.5 s. Nobody chose those numbers for their sensor, or can see or change them.
+   The answer is [the test toolbox](toolbox.md): single-purpose parts that teams build tests from, with one line for the usual ones. It's the main thing
+   this library adds beside pages and controls. *Proposed, 2027-01-01.*
 6. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.
 
 | Feature | Python | Java | C++ |

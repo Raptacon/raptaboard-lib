@@ -344,6 +344,8 @@ If `update()` stops being called, the motors stop.
 
 ## Your own checks
 
+[The test toolbox](toolbox.md) (proposed) has parts to build one from. This is for what they don't cover.
+
 A check looks at the robot once per loop until it knows. In Python it's a generator, as today:
 
 ```python
