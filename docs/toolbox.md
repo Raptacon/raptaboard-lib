@@ -25,6 +25,7 @@ pit.watch("beam", "Block the feeder's beam", beam_break(feeder.blocked), ask="Do
 | `beam_break(beam)` | the beam is broken, then clear |
 | `pressed(switch)` | the switch is pressed, then let go |
 | `moved(position, at_least=0.5)` | it moved far enough, either way |
+| `through_range(angle, 0, 90)` | it has been to both ends of its range, in either order |
 | `within(speed, 3000, tolerance=50)` | it stays close to a target for `for_s`, 0.5 s unless you say otherwise |
 | `seen(condition)` | a function of yours is true |
 | `can_devices(devices, buses=[...])` | every device answers, and the buses have no new errors meanwhile |
@@ -40,7 +41,7 @@ They no longer look for flickering, or wait half a second after the sensor goes 
 | --- | --- | --- |
 | **Signal** | what to read | any function of yours |
 | **Filter** | cleans up a signal | `on_for`, `debounced` |
-| **Check** | decides when it worked | `beam_break`, `pressed`, `moved`, `within`, `seen`, `all_answer` |
+| **Check** | decides when it worked | `beam_break`, `pressed`, `moved`, `through_range`, `within`, `seen`, `all_answer` |
 | **Guard** | says what must not happen meanwhile | `no_flicker`, `no_dropouts`, `no_can_errors`, `no_increase` |
 
 Two parts join them:
@@ -74,7 +75,7 @@ A filter takes a signal and gives one back, so it goes anywhere a signal does.
 | --- | --- |
 | `no_flicker(signal, changes=6, within_s=1)` | that many changes in that time. Both numbers are yours to give |
 | `no_dropouts({"Feeder": connected, ...})` | a signal that goes off: how often, and for how long at most |
-| `no_can_errors(CAN_S0, ...)` | new errors on any of SystemCore's own buses |
+| `no_can_errors(CAN_S0, ...)` | new packet errors (sent or received), or the bus shutting itself off, on any of SystemCore's own buses |
 | `no_increase("CANivore errors", count)` | a count of yours that goes up |
 
 Guards compare with the moment the step opened, so old errors don't count. A count that goes down and up again counts from the lower number.
@@ -102,7 +103,18 @@ The guard reads the switch itself, as the filter would hide the flickering.
 pit.watch("top", "Push the elevator to the top, then let it down", pressed(top_limit), ask="Was it at the top?")
 ```
 
-**CAN wiring.** Someone moves the wires, one section at a time. With devices listed, it also says which ones dropped out, which shows where to look:
+**An arm's range of motion.** Move it by hand from one end to the other. The step shows the lowest and highest position so far, so a stuck arm or an
+encoder that counts the wrong way shows:
+
+```python
+pit.watch("arm", "Move the arm all the way up, then down", through_range(arm.angle, 5, 85, unit="°"))
+```
+
+The position is any function: a quadrature encoder on the robot's inputs, or the one in a motor controller. Give ends a little inside the real ones.
+An encoder that counts from where it was switched on has to be zeroed first. If it isn't, `moved(position, at_least=80)` looks only at how far it went.
+
+**CAN wiring.** Someone moves the wires, one section at a time. Packet errors come from the bus itself. Disconnects and time-outs belong to a device,
+so list the devices to see those too, by name, which shows where to look:
 
 ```python
 devices = {"Left shooter (11)": left.is_connected, "Feeder (14)": feeder.is_connected}
@@ -183,9 +195,12 @@ pit.Watch("devices", "Looking for devices", CanDevices({{"Feeder (14)", feederCo
 ## To settle in review
 
 1. **The names,** above all `guarded`, `until_done` and `steady_wiring`.
-2. **What counts as a CAN error.** Proposed: any rise in a bus's receive errors, transmit errors or bus-off count. Not its full transmit buffer, or how busy the bus is.
-3. **Does a wiring test stop at the first error?** Proposed: no, it keeps counting until the operator is done, and then fails.
-4. **More one-line tests?** Each has to be something many teams do, and short for parts that are on this page.
+
+Settled, 2027-01-01:
+
+- **CAN errors** are packet errors, disconnects and time-outs. The first come from the bus, the others from the devices listed. A bus that's only busy isn't an error.
+- **A wiring test keeps counting** after the first error, and shows it as it happens. It still fails at the end, and needs another try.
+- **One-line tests** are for beams, limits, CAN and positions. `through_range` was added for the last.
 
 What other teams do, and where this comes from: 6328 and others
 [alert on CAN errors](https://github.com/Mechanical-Advantage/RobotCode2025Public/blob/main/src/main/java/org/littletonrobotics/frc2025/Robot.java) during a match; CTRE says to
