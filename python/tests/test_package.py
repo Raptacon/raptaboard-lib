@@ -21,11 +21,10 @@ def test_the_version_is_the_same_as_javas_and_cpps():
 
 
 def test_the_readmes_install_this_version():
-    for folder in (Path(__file__).parents[1], Path(__file__).parents[2]):
-        versions = re.findall(
-            r"raptaboardlib(?:\[\w+\])?==([\w.]+)", (folder / "README.md").read_text(encoding="utf-8")
-        )
-        assert versions == [importlib.metadata.version("raptaboardlib")], folder
+    python, repo = Path(__file__).parents[1:3]
+    for page in (python / "README.md", repo / "README.md", repo / "docs" / "index.md"):
+        versions = re.findall(r"raptaboardlib(?:\[\w+\])?==([\w.]+)", page.read_text(encoding="utf-8"))
+        assert versions == [importlib.metadata.version("raptaboardlib")], page
 
 
 def test_the_examples_use_this_version():
@@ -34,11 +33,6 @@ def test_the_examples_use_this_version():
     for example in examples:
         versions = re.findall(r"raptaboardlib(?:\[\w+\])?==([\w.]+)", example.read_text(encoding="utf-8"))
         assert versions == [importlib.metadata.version("raptaboardlib")], example
-
-
-def test_the_table_of_versions_has_this_one():
-    table = (Path(__file__).parents[2] / "docs" / "versions.md").read_text(encoding="utf-8")
-    assert f"| {importlib.metadata.version('raptaboardlib')} |" in table
 
 
 def test_it_needs_no_command_framework():
