@@ -54,18 +54,17 @@ docs/          the documentation site (book.toml)
 
 - **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
   a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). It takes our C++
-  builds too, since 0.1.0a4.
-  - **Java and C++ go in one upload,** so a version never has only one of them. 0.1.0a3 had only Java.
+  builds too.
+  - **Java and C++ go in one upload,** so a version never has only one of them.
   - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back. It refuses a version that's
     already published, so set the next one first.
   - Its token and the signing key are secrets of the `maven-central` environment, which the same owners approve. The token can expire.
 - **The vendordep file** is on each GitHub release, and the documentation's site has the newest one's.
 - **PyPI** through trusted publishing, so there's no password to keep.
-  - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, add it to `docs/versions.md`, merge, then push a tag with it, such as `v0.1.0`.
+  - **To release:** set the version in `python/pyproject.toml` and `wpilib/gradle.properties`, put it in `docs/versions.md` (a preview replaces the one before), merge, then push a tag with it, such as `v0.1.0`.
     `.github/workflows/release.yml` tests and builds it, then waits for one of Raptacon's owners to approve it
     (the `pypi` and `maven-central` environments, in the repo's settings, list them).
   - A version can never be uploaded twice, not even after deleting it.
-  - **`0.1.0a1`** is an early preview, and keeps the name: PyPI gives a name to whoever uploads first.
 - **WPILib's list of vendor libraries** (in VS Code) takes additions case by case, for libraries many teams are likely to use. We
   ask once some do. The URL works without it.
 - **A vendordep is for one WPILib version** (`2027.1-1` for the first beta), so each breaking WPILib release needs one of ours, the kickoff release included.

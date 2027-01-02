@@ -1,8 +1,6 @@
 # The API
 
-Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **So is C++**,
-from preview 0.1.0a4.
+Status: an early preview in all three languages. Python's example below runs in CI, which also compiles Java's and C++'s.
 
 ## The idea
 
@@ -177,9 +175,6 @@ Python names; Java has `openPage`, C++ `OpenPage`, and so on.
 | `update()` | once per loop |
 
 Two of these come from Elastic's library: see [Coming from Elastic](#coming-from-elastic).
-
-Before, in robot-2027's `raptaboard_robot`: `Checkout().add(list)`, `checkout.periodic()`, `page.publish()`, `page.withdraw()`, `page.show()` (now `select_tab(page)`),
-`menu_add(...)` and `menu_remove(...)`. The widgets, keys, checks and steps keep their names.
 
 In C++ every option goes in braces at the end: `rb.Menu("Auto", Chooser("/Tunables/Auto mode", {.hint = "What autonomous runs", .row = 2}))`.
 
