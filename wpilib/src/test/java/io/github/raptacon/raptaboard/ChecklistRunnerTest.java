@@ -179,12 +179,18 @@ class ChecklistRunnerTest extends Tables {
     var readings = "/raptaboard/Checklists/Readings/arm/";
     try (var light = m_nt.getBooleanTopic(readings + "beam").subscribe(false)) {
       open("arm", "beam");
-      assertTrue(light.get());
-      // Stuck on: it failed, and the light still follows the sensor.
-      assertEquals(false, step().get("passed"));
+      // What it reads at first is clear, whichever way round it is.
+      assertFalse(light.get());
       m_beam = false;
       m_rb.update();
-      assertFalse(light.get());
+      assertTrue(light.get());
+      // Once it has passed, the light still follows the sensor.
+      for (boolean isBroken : new boolean[] {false, true}) {
+        m_beam = !isBroken;
+        m_rb.update();
+        assertEquals(true, step().get("passed"));
+        assertEquals(isBroken, light.get());
+      }
     }
     assertFalse(m_nt.getTopic(readings + "turn").exists(), "only the step it's at");
     open("arm", "turn");
@@ -311,12 +317,32 @@ class ChecklistRunnerTest extends Tables {
   @Test
   void eachTryStartsFresh() {
     var check = sensorWiring(() -> m_beam);
+    assertFalse(check.reading().m_light.getAsBoolean());
     var first = check.begin();
     first.look(new Look(0, false, false));
     m_beam = true;
-    var said = first.look(new Look(0.02, false, false));
-    assertEquals("The sensor dropped out 1×, longest 0.02 s", said.m_message);
+    assertTrue(check.reading().m_light.getAsBoolean());
+    first.look(new Look(0.02, false, false));
+    m_beam = false;
+    var said = first.look(new Look(0.04, false, false));
+    assertEquals("The sensor changed 1×, longest 0.02 s", said.m_message);
     assertEquals("No problems so far", check.begin().look(new Look(1, false, false)).m_message);
+  }
+
+  @Test
+  void wordsOfTheirOwn() {
+    var top = triggered(() -> m_beam).title("Top").words("at the top", "away").trigger("Push it up");
+    assertEquals("Top", top.reading().m_title);
+    assertEquals("at the top", top.reading().m_on);
+    var look = top.begin();
+    assertEquals("Push it up", look.look(new Look(0, false, false)).m_message);
+    assertEquals("It never read at the top", look.look(new Look(1, false, true)).m_reason);
+  }
+
+  @Test
+  void aDropoutFromTheStartCountsAndAChangeDoesnt() {
+    assertEquals("The signal dropped out 1×, longest 0 s", noDropouts(() -> false).begin().look(0));
+    assertEquals("", noChange(() -> false).begin().look(0));
   }
 
   @Test

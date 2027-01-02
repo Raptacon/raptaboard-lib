@@ -6,10 +6,32 @@
      {"at": 0.5, "sensor": true, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
      {"at": 1.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
    ]},
-  {"name": "A beam break that's broken from the start fails",
+  {"name": "Which way round it reads makes no difference",
    "step": {"check": {"beam_break": []}},
    "timeline": [
-     {"at": 0, "sensor": true, "expect": {"phase": "done", "passed": false, "measured": "broken from the start", "reason": "It read broken before anyone touched it"}}
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Block the beam"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "waiting", "message": "Now take your hand out"}},
+     {"at": 1.5, "sensor": true, "expect": {"phase": "done", "passed": true, "measured": "broken for 1.0 s, then clear", "reason": null}}
+   ]},
+  {"name": "Triggered is enough for some",
+   "step": {"check": {"triggered": []}},
+   "timeline": [
+     {"at": 0, "sensor": true, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "triggered", "reason": null}}
+   ]},
+  {"name": "One that's never triggered fails at the limit",
+   "step": {"check": {"triggered": []}, "limit": 2},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 2, "expect": {"phase": "done", "passed": false, "measured": "stayed released", "reason": "It never read triggered"}}
+   ]},
+  {"name": "Triggered and released, in words for any sensor",
+   "step": {"check": {"triggered_and_released": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "waiting", "message": "Trigger the sensor"}},
+     {"at": 0.5, "sensor": true, "expect": {"phase": "asking", "message": "Keep it triggered"}},
+     {"at": 1.5, "answered": true, "expect": {"phase": "waiting", "message": "Now release it"}},
+     {"at": 2, "sensor": false, "expect": {"phase": "done", "passed": true, "measured": "triggered for 1.5 s, then released", "reason": null}}
    ]},
   {"name": "One that never changes fails at the limit",
    "step": {"check": {"beam_break": []}, "limit": 2},
@@ -185,15 +207,23 @@
      {"at": 0, "sensor": true, "expect": {"phase": "asking", "message": "No problems so far"}},
      {"at": 30, "answered": true, "expect": {"phase": "done", "passed": true, "reason": null}}
    ]},
-  {"name": "It counts every dropout, and fails once the operator is done",
+  {"name": "It counts every change, and fails once the operator is done",
    "step": {"check": {"sensor_wiring": []}, "ask": true},
    "timeline": [
      {"at": 0, "sensor": true, "expect": {"phase": "asking", "message": "No problems so far"}},
      {"at": 0.5, "sensor": false},
-     {"at": 0.7, "sensor": true, "expect": {"phase": "asking", "message": "The sensor dropped out 1\u00d7, longest 0.2 s"}},
+     {"at": 0.7, "sensor": true, "expect": {"phase": "asking", "message": "The sensor changed 1\u00d7, longest 0.2 s"}},
      {"at": 1, "sensor": false},
-     {"at": 1.5, "sensor": true, "expect": {"phase": "asking", "message": "The sensor dropped out 2\u00d7, longest 0.5 s"}},
-     {"at": 3, "answered": true, "expect": {"phase": "done", "passed": false, "measured": null, "reason": "The sensor dropped out 2\u00d7, longest 0.5 s"}}
+     {"at": 1.5, "sensor": true, "expect": {"phase": "asking", "message": "The sensor changed 2\u00d7, longest 0.5 s"}},
+     {"at": 3, "answered": true, "expect": {"phase": "done", "passed": false, "measured": null, "reason": "The sensor changed 2\u00d7, longest 0.5 s"}}
+   ]},
+  {"name": "A sensor that reads false until it's triggered is no different",
+   "step": {"check": {"sensor_wiring": []}, "ask": true},
+   "timeline": [
+     {"at": 0, "sensor": false, "expect": {"phase": "asking", "message": "No problems so far"}},
+     {"at": 0.5, "sensor": true},
+     {"at": 0.7, "sensor": false, "expect": {"phase": "asking", "message": "The sensor changed 1\u00d7, longest 0.2 s"}},
+     {"at": 1, "answered": true, "expect": {"phase": "done", "passed": false}}
    ]},
   {"name": "Old CAN errors don't count",
    "step": {"check": {"can_wiring": []}, "ask": true},

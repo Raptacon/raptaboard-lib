@@ -160,27 +160,85 @@ struct SeenOptions {
 /// Passes the first time a function is true.
 Check Seen(std::function<bool()> condition, const SeenOptions& options = {});
 
-struct OnThenOffOptions {
-  /// For one person alone: the step's question comes after the sensor is off
-  /// again, with what was seen.
+struct TriggeredOptions {
+  /// The title of its light.
+  std::string title = "Sensor";
+  /// What the light says when it's triggered, and when it isn't.
+  std::string on = "triggered";
+  std::string off = "released";
+  /// Tells the operator to trigger it.
+  std::string trigger = "Trigger the sensor";
+};
+
+/**
+ * Passes once a sensor is triggered: a switch, a beam, a Hall effect sensor, or
+ * any other that's true or false.
+ *
+ * It makes no difference which way round it reads, normally open or normally
+ * closed: what it reads when the step opens is released, and the other is
+ * triggered. So it has to be released when the step opens.
+ *
+ * @param signal reads the sensor
+ * @param options what's different from usual
+ */
+Check Triggered(std::function<bool()> signal,
+                const TriggeredOptions& options = {});
+
+struct TriggeredAndReleasedOptions {
+  /// For one person alone: the step's question comes after the sensor is
+  /// released, with what was seen.
+  bool sticky = false;
+  /// The title of its light.
+  std::string title = "Sensor";
+  /// What the light says when it's triggered, and when it isn't.
+  std::string on = "triggered";
+  std::string off = "released";
+  /// Tells the operator to trigger it, to keep it that way while they answer,
+  /// and to release it.
+  std::string trigger = "Trigger the sensor";
+  std::string hold = "Keep it triggered";
+  std::string release = "Now release it";
+};
+
+/**
+ * Passes once a sensor is triggered and then released again. Like Triggered, it
+ * reads either way round.
+ *
+ * The step's question is asked while it's still triggered, so one person keeps
+ * it there and the other answers. It doesn't judge how steady the signal is:
+ * add NoFlicker for that.
+ *
+ * @param signal reads the sensor
+ * @param options what's different from usual
+ */
+Check TriggeredAndReleased(std::function<bool()> signal,
+                           const TriggeredAndReleasedOptions& options = {});
+
+struct StickyOptions {
+  /// For one person alone: the step's question comes after the sensor is
+  /// released, with what was seen.
   bool sticky = false;
 };
 
 /**
- * Passes when a beam break sensor sees a hand come and go. The step's question
- * is asked while the beam is still blocked, so one person holds their hand
- * there and the other answers. It doesn't judge how steady the signal is: add
- * NoFlicker for that.
+ * TriggeredAndReleased in the words of a beam break sensor: a hand comes and
+ * goes.
  *
- * @param broken reads the sensor: true while the beam is blocked
+ * @param signal reads the sensor, either way round; the beam has to be clear
+ * when the step opens
  * @param options what's different from usual
  */
-Check BeamBreak(std::function<bool()> broken,
-                const OnThenOffOptions& options = {});
+Check BeamBreak(std::function<bool()> signal,
+                const StickyOptions& options = {});
 
-/// Passes when a limit switch is pressed and let go. It works like BeamBreak.
-Check Pressed(std::function<bool()> isPressed,
-              const OnThenOffOptions& options = {});
+/**
+ * TriggeredAndReleased in the words of a switch that's pressed by hand.
+ *
+ * @param signal reads the switch, normally open or normally closed; nobody may
+ * press it when the step opens
+ * @param options what's different from usual
+ */
+Check Pressed(std::function<bool()> signal, const StickyOptions& options = {});
 
 /**
  * Fails on any new error on the CAN buses while someone moves the wires. They
@@ -194,19 +252,22 @@ Check Pressed(std::function<bool()> isPressed,
 Check CanWiring(const std::vector<wpi::CANPort>& buses);
 
 /**
- * Fails if a sensor that should stay on goes off while someone moves its wires.
- * They say when they're done. For a sensor that reads on with nobody touching
- * it, such as a normally closed switch. The same as
- * WatchUntilDone({NoDropouts(...)}), with a light. The step needs an ask.
+ * Fails if a sensor changes while someone moves its wires, and nobody triggers
+ * it. They say when they're done. It works on a switch that's closed meanwhile,
+ * as a broken wire opens it. An open one reads the same with a broken wire.
  *
- * @param signal reads the sensor: true while nobody touches it
+ * The same as WatchUntilDone({NoChange(...)}), with a light. The step needs an
+ * ask.
+ *
+ * @param signal reads the sensor, either way round
  */
 Check SensorWiring(std::function<bool()> signal);
 
 // The parts to build your own from. Nothing here is judged unless you ask.
 
-/// A signal that's on only after it has been on for a while without a break.
-/// It's off at once.
+/// A signal that's true only after it has been true for a while without a
+/// break. It's false at once. For a sensor that reads false when it's
+/// triggered, use Debounced.
 std::function<bool()> OnFor(std::function<bool()> signal,
                             wpi::units::second_t time);
 
@@ -237,8 +298,19 @@ Guard NoFlicker(std::function<bool()> signal, int changes,
                 wpi::units::second_t within);
 
 /**
- * A signal that should stay on may not go off. It counts how often it does, and
- * for how long.
+ * A signal may not change from what it read when the step opened, whichever
+ * that is. It counts how often it does, and for how long.
+ *
+ * @param signal reads it
+ * @param name what it's called in the message
+ */
+Guard NoChange(std::function<bool()> signal,
+               std::string_view name = "The signal");
+
+/**
+ * A signal that should be true may not go false, such as whether a device
+ * answers. It counts how often it does, and for how long. Unlike NoChange, it's
+ * also wrong if it's false when the step opens.
  *
  * @param signal reads it: true while all is well
  * @param name what it's called in the message

@@ -182,109 +182,134 @@ Check Seen(std::function<bool()> condition, const SeenOptions& options) {
 
 namespace {
 
-/// What a sensor that goes on and off is called, and what to do with it.
-struct SensorWords {
-  std::string title;
-  std::string on;
-  std::string off;
-  std::string turnOn;
-  std::string keepOn;
-  std::string turnOff;
+/// A yes or no sensor that's triggered when it reads something else than when
+/// the step opened. Copies share it, as the check and its light both read it.
+class Trigger {
+ public:
+  explicit Trigger(std::function<bool()> signal)
+      : m_signal{std::move(signal)} {}
+
+  void Start() const { *m_atFirst = m_signal(); }
+
+  bool operator()() const { return *m_atFirst && m_signal() != **m_atFirst; }
+
+ private:
+  std::function<bool()> m_signal;
+  std::shared_ptr<std::optional<bool>> m_atFirst =
+      std::make_shared<std::optional<bool>>();
 };
 
-/// One try of a sensor that has to go on and off again.
-class OnThenOff {
+/// One try of a sensor that has to be triggered and released.
+class TriggerAndRelease {
  public:
-  OnThenOff(std::function<bool()> read, SensorWords words, bool isSticky)
-      : m_read{std::move(read)},
-        m_words{std::move(words)},
-        m_isSticky{isSticky} {}
+  TriggerAndRelease(Trigger sensor, TriggeredAndReleasedOptions options)
+      : m_sensor{std::move(sensor)}, m_options{std::move(options)} {}
 
   Progress operator()(const Look& look) {
     if (m_part == Part::SEEN) {
       return WhatItSaw(look);
     }
-    bool isOn = m_read();
-    if (isOn && !m_wasOn && m_part != Part::TURN_OFF) {
+    bool isOn = m_sensor();
+    if (isOn && !m_wasOn) {
       m_began = look.now;
     }
     m_wasOn = isOn;
-    if (m_part == Part::START) {
-      if (isOn) {
-        // Stuck on, which a cut wire can look like.
-        return Progress::Fail(
-            m_words.on + " from the start",
-            std::format("It read {} before anyone touched it", m_words.on));
-      }
-      m_part = Part::TURN_ON;
-    }
 
     // One part can end and the next begin in the same look.
-    if (m_part == Part::TURN_ON) {
+    if (m_part == Part::TRIGGER) {
       if (!isOn) {
-        return look.last ? Progress::Fail("stayed " + m_words.off,
-                                          "It never read " + m_words.on)
-                         : Progress::Waiting(m_words.turnOn);
+        return look.last ? Progress::Fail("stayed " + m_options.off,
+                                          "It never read " + m_options.on)
+                         : Progress::Waiting(m_options.trigger);
       }
       m_part = Part::ANSWER;
     }
     if (m_part == Part::ANSWER) {
       // Asked with it still on, unless it's sticky.
-      if (!m_isSticky && !look.answered) {
-        return isOn ? Progress::Ask(m_words.keepOn)
-                    : Progress::Waiting(m_words.turnOn);
+      if (!m_options.sticky && !look.answered) {
+        return isOn ? Progress::Ask(m_options.hold)
+                    : Progress::Waiting(m_options.trigger);
       }
-      m_part = Part::TURN_OFF;
+      m_part = Part::RELEASE;
     }
     if (isOn) {
-      return look.last ? Progress::Fail("stayed " + m_words.on,
-                                        "It never went back to " + m_words.off)
-                       : Progress::Waiting(m_words.turnOff);
+      return look.last
+                 ? Progress::Fail("stayed " + m_options.on,
+                                  "It never went back to " + m_options.off)
+                 : Progress::Waiting(m_options.release);
     }
-    m_measured = std::format("{} for {} s, then {}", m_words.on,
-                             SecondsText(look.now - m_began), m_words.off);
+    m_measured = std::format("{} for {} s, then {}", m_options.on,
+                             SecondsText(look.now - m_began), m_options.off);
     m_part = Part::SEEN;
     return WhatItSaw(look);
   }
 
  private:
-  enum class Part { START, TURN_ON, ANSWER, TURN_OFF, SEEN };
+  enum class Part { TRIGGER, ANSWER, RELEASE, SEEN };
 
   Progress WhatItSaw(const Look& look) const {
     return look.answered ? Progress::Pass(m_measured)
                          : Progress::Ask("Seen: " + m_measured);
   }
 
-  std::function<bool()> m_read;
-  SensorWords m_words;
-  bool m_isSticky;
-  Part m_part = Part::START;
+  Trigger m_sensor;
+  TriggeredAndReleasedOptions m_options;
+  Part m_part = Part::TRIGGER;
   bool m_wasOn = false;
   wpi::units::second_t m_began{0};
   std::string m_measured;
 };
 
-Check OnThenOffCheck(std::function<bool()> read, const SensorWords& words,
-                     const OnThenOffOptions& options) {
-  return Check{[=] { return OnThenOff{read, words, options.sticky}; },
-               Reading::Light(words.title, read, words.on, words.off)};
-}
-
 }  // namespace
 
-Check BeamBreak(std::function<bool()> broken, const OnThenOffOptions& options) {
-  return OnThenOffCheck(std::move(broken),
-                        {"Beam", "broken", "clear", "Block the beam",
-                         "Keep the beam blocked", "Now take your hand out"},
-                        options);
+Check Triggered(std::function<bool()> signal, const TriggeredOptions& options) {
+  Trigger sensor{std::move(signal)};
+  auto begin = [=] {
+    sensor.Start();
+    return [=](const Look& look) {
+      if (sensor()) {
+        return Progress::Pass(options.on);
+      }
+      return look.last ? Progress::Fail("stayed " + options.off,
+                                        "It never read " + options.on)
+                       : Progress::Waiting(options.trigger);
+    };
+  };
+  return Check{begin,
+               Reading::Light(options.title, sensor, options.on, options.off)};
 }
 
-Check Pressed(std::function<bool()> isPressed,
-              const OnThenOffOptions& options) {
-  return OnThenOffCheck(std::move(isPressed),
-                        {"Switch", "pressed", "released", "Press the switch",
-                         "Keep the switch pressed", "Now let go of the switch"},
-                        options);
+Check TriggeredAndReleased(std::function<bool()> signal,
+                           const TriggeredAndReleasedOptions& options) {
+  Trigger sensor{std::move(signal)};
+  auto begin = [=] {
+    sensor.Start();
+    return TriggerAndRelease{sensor, options};
+  };
+  return Check{begin,
+               Reading::Light(options.title, sensor, options.on, options.off)};
+}
+
+Check BeamBreak(std::function<bool()> signal, const StickyOptions& options) {
+  return TriggeredAndReleased(std::move(signal),
+                              {.sticky = options.sticky,
+                               .title = "Beam",
+                               .on = "broken",
+                               .off = "clear",
+                               .trigger = "Block the beam",
+                               .hold = "Keep the beam blocked",
+                               .release = "Now take your hand out"});
+}
+
+Check Pressed(std::function<bool()> signal, const StickyOptions& options) {
+  return TriggeredAndReleased(std::move(signal),
+                              {.sticky = options.sticky,
+                               .title = "Switch",
+                               .on = "pressed",
+                               .off = "released",
+                               .trigger = "Press the switch",
+                               .hold = "Keep the switch pressed",
+                               .release = "Now let go of the switch"});
 }
 
 namespace {
@@ -298,6 +323,35 @@ std::function<bool()> Filtered(std::function<bool()> signal,
   auto filter = std::make_shared<wpi::math::Debouncer>(time, type);
   return [=] { return filter->Calculate(signal()); };
 }
+
+/// Counts how often something is wrong, and for how long at most.
+class CountTimes {
+ public:
+  CountTimes(std::function<bool()> isWrong, std::string text)
+      : m_isWrong{std::move(isWrong)}, m_text{std::move(text)} {}
+
+  std::string operator()(wpi::units::second_t now) {
+    if (m_since) {
+      m_longest = wpi::units::math::max(m_longest, now - *m_since);
+    }
+    if (!m_isWrong()) {
+      m_since.reset();
+    } else if (!m_since) {
+      ++m_count;
+      m_since = now;
+    }
+    return m_count == 0 ? ""
+                        : std::format("{} {}×, longest {}", m_text, m_count,
+                                      AmountText(m_longest.value(), "s"));
+  }
+
+ private:
+  std::function<bool()> m_isWrong;
+  std::string m_text;
+  int m_count = 0;
+  wpi::units::second_t m_longest{0};
+  std::optional<wpi::units::second_t> m_since;
+};
 
 /// How much a count went up in all. Going down doesn't take anything off.
 class Rise {
@@ -429,25 +483,17 @@ Guard NoFlicker(std::function<bool()> signal, int changes,
   };
 }
 
+Guard NoChange(std::function<bool()> signal, std::string_view name) {
+  return [signal = std::move(signal), name = std::string{name}] {
+    Trigger sensor{signal};
+    sensor.Start();
+    return CountTimes{sensor, name + " changed"};
+  };
+}
+
 Guard NoDropouts(std::function<bool()> signal, std::string_view name) {
   return [signal = std::move(signal), name = std::string{name}] {
-    int count = 0;
-    wpi::units::second_t longest{0};
-    std::optional<wpi::units::second_t> since;
-    return [=](wpi::units::second_t now) mutable -> std::string {
-      if (since) {
-        longest = wpi::units::math::max(longest, now - *since);
-      }
-      if (signal()) {
-        since.reset();
-      } else if (!since) {
-        ++count;
-        since = now;
-      }
-      return count == 0 ? ""
-                        : std::format("{} dropped out {}×, longest {}", name,
-                                      count, AmountText(longest.value(), "s"));
-    };
+    return CountTimes{[=] { return !signal(); }, name + " dropped out"};
   };
 }
 
@@ -534,10 +580,14 @@ Check CanWiring(const std::vector<wpi::CANPort>& buses) {
 }
 
 Check SensorWiring(std::function<bool()> signal) {
-  auto watch = WatchUntilDone({NoDropouts(signal, "The sensor")});
+  Trigger sensor{signal};
+  auto watch = WatchUntilDone({NoChange(signal, "The sensor")});
+  auto begin = [=] {
+    sensor.Start();
+    return Access::Begin(watch)();
+  };
   return Access::WithNeedsAsk(
-      Check{Access::Begin(watch),
-            Reading::Light("Sensor", signal, "on", "off")},
+      Check{begin, Reading::Light("Sensor", sensor, "changed", "steady")},
       true);
 }
 

@@ -13,7 +13,6 @@ import json
 import ntcore
 import pytest
 from wpilib import CANPort
-from wpilib.simulation import pause_timing, resume_timing, step_timing
 
 from raptaboardlib import (
     Checklist,
@@ -28,15 +27,17 @@ from raptaboardlib import (
     light,
     moved,
     no_can_errors,
+    no_change,
     no_dropouts,
     no_flicker,
     no_increase,
     number,
-    on_for,
     pressed,
     seen,
     sensor_wiring,
     through_range,
+    triggered,
+    triggered_and_released,
     watch_until_done,
     within,
 )
@@ -343,8 +344,37 @@ class TestChecks:
         passed, measured = bench.found
         assert passed and measured.startswith(f"{on} for 1.0 s, then ")
 
-    def test_a_beam_stuck_on_broken_fails_at_once(self):
-        assert Bench(one("watch", beam_break(Sensor(True)), ask="Broken?")).found[0] is False
+    def test_either_way_round(self):
+        beam = Sensor(True)
+        step = one("watch", beam_break(beam))
+        bench = Bench(step)
+        bench.wait(1)
+        reading = step.steps[0].reading
+        assert (bench.at, reading.read()) == (("waiting", "Block the beam"), False)
+        beam.value = False
+        bench.wait(1)
+        assert (bench.at, reading.read()) == (("waiting", "Now take your hand out"), True)
+        beam.value = True
+        bench.wait(0.1)
+        assert bench.found[0]
+
+    def test_words_of_their_own(self):
+        magnet = Sensor(False)
+        words = {"title": "Top", "on": "at the top", "off": "away", "trigger": "Push it up"}
+        bench = Bench(one("watch", triggered(magnet, **words), limit_s=1))
+        assert bench.step.reading.title == "Top"
+        assert bench.at == ("waiting", "Push it up")
+        bench.wait(1.1)
+        assert bench.found == (False, "It never read at the top")
+        bench = Bench(one("watch", triggered_and_released(magnet, hold="Stay", release="Down", **words), ask="Lit?"))
+        magnet.value = True
+        bench.wait(0.1)
+        assert bench.at == ("asking", "Stay")
+        bench.yes()
+        assert bench.at == ("waiting", "Down")
+        magnet.value = False
+        bench.wait(0.1)
+        assert bench.found[1].startswith("at the top for ")
 
     def test_the_question_comes_while_the_beam_is_blocked(self):
         beam = Sensor(False)
@@ -447,7 +477,7 @@ class TestChecks:
         bench.wait(0.1)
         sensor.value = True
         bench.wait(0.1)
-        assert "dropped out 1" in bench.at[1]
+        assert "changed 1" in bench.at[1]
         bench = Bench(step)
         bench.wait(0.1)
         assert bench.at == ("asking", "No problems so far")
@@ -474,14 +504,10 @@ class TestChecks:
             said.append(look(0))
         assert said == ["", "", "", "Errors: up 3"]
 
-    def test_a_filter_hides_no_sensor_that_is_stuck_on(self):
-        pause_timing()
-        try:
-            switch = on_for(Sensor(True), 0.2)
-            step_timing(1)
-            assert Bench(one("watch", pressed(switch))).found[0] is False
-        finally:
-            resume_timing()
+    def test_a_dropout_from_the_start_counts_and_a_change_doesnt(self):
+        sensor = Sensor(False)
+        assert no_dropouts(sensor)()(0) == "The signal dropped out 1\u00d7, longest 0 s"
+        assert no_change(sensor)()(0) == ""
 
     def test_wpilibs_can_status_is_what_it_reads(self):
         assert checks._can_status(CANPort.CAN_S0) == (0, 0, 0)
@@ -644,12 +670,16 @@ class TestOnNetworkTables:
         )
         shown = nt.get_boolean_topic(light).subscribe(False)
         dashboard.open("beam", ["arm"])
-        assert shown.get()
-        # Stuck on: it failed, and the light still follows the sensor.
-        assert dashboard.read("Checklists/Step")["passed"] is False
+        assert not shown.get(), "what it reads at first is clear, whichever way round it is"
         beam.value = False
         rb.update()
-        assert not shown.get()
+        assert shown.get()
+        # Once it has passed, the light still follows the sensor.
+        for broken in (False, True):
+            beam.value = not broken
+            rb.update()
+            assert dashboard.read("Checklists/Step")["passed"] is True
+            assert shown.get() is broken
         assert not nt.get_topic(number).exists(), "only the step it's at"
         dashboard.open("turn", ["arm"])
         moved_so_far = nt.get_double_topic(number).subscribe(-1.0)

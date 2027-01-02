@@ -146,7 +146,7 @@ reference (pdoc, Javadoc, Doxygen). raptaboard's chapter on writing checklists m
    - raptaboard puts each widget's starting size in its catalog, so all three languages have the same ones.
 3. **Java:** pages, menus and steps with sensors (written, 2027-01-01); motors (written, 2027-01-01); the example robots (written, 2027-01-01); then Maven Central (the release job is written, 2027-01-01; to be tried).
 4. **C++:** the same. Pages, menus, steps, motors and the example robots are written (2027-01-01). Next: the release, with a Windows build.
-5. **The test toolbox** (written, 2027-01-01): `beam_break` and `pressed` only see a sensor go on and then off, and [single-purpose parts](toolbox.md) do the
+5. **The test toolbox** (written, 2027-01-01): `triggered` and `triggered_and_released` see a sensor change, whichever way round it reads, and [single-purpose parts](toolbox.md) do the
    rest, with the team's own numbers. It's the main thing this library adds beside pages and controls. *To do before 0.1.0:* try the CAN parts on a real SystemCore.
    Later: a list of CAN devices.
 6. **Later:** WPILib's vendor list, Commands v3, teams' own checklists run from start to finish in their tests.

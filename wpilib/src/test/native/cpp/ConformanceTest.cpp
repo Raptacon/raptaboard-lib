@@ -30,7 +30,7 @@ static Check CheckAlone(const json& about, const double& sensor) {
     REQUIRE((filter == "on_for" || filter == "debounced"));
     isOn = filter == "on_for" ? OnFor(isOn, time) : Debounced(isOn, time);
   }
-  OnThenOffOptions options{.sticky = detail::IsTrue(about, "sticky")};
+  StickyOptions options{.sticky = detail::IsTrue(about, "sticky")};
   if (name == "within") {
     return Within(number, given.at(0).get_number(), given.at(1).get_number(),
                   {.unit = "rpm"});
@@ -38,6 +38,10 @@ static Check CheckAlone(const json& about, const double& sensor) {
     return Moved(number, given.at(0).get_number(), {.unit = "turns"});
   } else if (name == "seen") {
     return Seen(isOn);
+  } else if (name == "triggered") {
+    return Triggered(isOn);
+  } else if (name == "triggered_and_released") {
+    return TriggeredAndReleased(isOn, {.sticky = options.sticky});
   } else if (name == "beam_break") {
     return BeamBreak(isOn, options);
   }

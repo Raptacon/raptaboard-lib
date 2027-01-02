@@ -168,6 +168,9 @@ class ConformanceTest extends MotorTables {
       case "moved" -> Checks.moved(this::number, given[0]).unit("turns");
       case "through_range" -> Checks.throughRange(this::number, given[0], given[1]).unit("turns");
       case "seen" -> Checks.seen(sensor);
+      case "triggered" -> Checks.triggered(sensor);
+      case "triggered_and_released" ->
+          sticky ? Checks.triggeredAndReleased(sensor).sticky() : Checks.triggeredAndReleased(sensor);
       case "beam_break" -> sticky ? Checks.beamBreak(sensor).sticky() : Checks.beamBreak(sensor);
       case "pressed" -> sticky ? Checks.pressed(sensor).sticky() : Checks.pressed(sensor);
       case "sensor_wiring" -> Checks.sensorWiring(sensor);

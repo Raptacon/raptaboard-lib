@@ -28,8 +28,8 @@ import org.wpilib.units.measure.Time;
  *
  * <ul>
  *   <li>Filters clean up a signal: {@link #onFor}, {@link #debounced}.
- *   <li>Guards say what must not happen meanwhile: {@link #noFlicker}, {@link #noDropouts}, {@link #noCanErrors},
- *       {@link #noIncrease}.
+ *   <li>Guards say what must not happen meanwhile: {@link #noFlicker}, {@link #noChange}, {@link #noDropouts},
+ *       {@link #noCanErrors}, {@link #noIncrease}.
  *   <li>{@link #checkWhile} is a check that also fails if a guard sees something. {@link #watchUntilDone} is only
  *       guards, until the operator says they're done.
  * </ul>
@@ -83,39 +83,59 @@ public final class Checks {
   }
 
   /**
-   * Passes when a beam break sensor sees a hand come and go. It has to read clear first, then broken, then clear. The
-   * step's question is asked while the beam is still blocked, so one person holds their hand there and the other
-   * answers. It doesn't judge how steady the signal is: add {@link #noFlicker} for that.
+   * Passes once a sensor is triggered: a switch, a beam, a Hall effect sensor, or any other that's true or false.
    *
-   * @param broken reads the sensor: true while the beam is blocked
+   * <p>It makes no difference which way round it reads, normally open or normally closed: what it reads when the step
+   * opens is released, and the other is triggered. So it has to be released when the step opens.
+   *
+   * @param signal reads the sensor
    * @return the check
    */
-  public static OnThenOff beamBreak(BooleanSupplier broken) {
-    return new OnThenOff(
-        broken,
-        "Beam",
-        "broken",
-        "clear",
-        "Block the beam",
-        "Keep the beam blocked",
-        "Now take your hand out");
+  public static Triggered triggered(BooleanSupplier signal) {
+    return new Triggered(signal);
   }
 
   /**
-   * Passes when a limit switch is pressed and let go. It works like {@link #beamBreak}.
+   * Passes once a sensor is triggered and then released again. Like {@link #triggered}, it reads either way round.
    *
-   * @param isPressed reads the switch: true while it's pressed
+   * <p>The step's question is asked while it's still triggered, so one person keeps it there and the other answers. It
+   * doesn't judge how steady the signal is: add {@link #noFlicker} for that.
+   *
+   * @param signal reads the sensor
    * @return the check
    */
-  public static OnThenOff pressed(BooleanSupplier isPressed) {
-    return new OnThenOff(
-        isPressed,
-        "Switch",
-        "pressed",
-        "released",
-        "Press the switch",
-        "Keep the switch pressed",
-        "Now let go of the switch");
+  public static TriggeredAndReleased triggeredAndReleased(BooleanSupplier signal) {
+    return new TriggeredAndReleased(signal);
+  }
+
+  /**
+   * {@link #triggeredAndReleased} in the words of a beam break sensor: a hand comes and goes.
+   *
+   * @param signal reads the sensor, either way round; the beam has to be clear when the step opens
+   * @return the check
+   */
+  public static TriggeredAndReleased beamBreak(BooleanSupplier signal) {
+    return triggeredAndReleased(signal)
+        .title("Beam")
+        .words("broken", "clear")
+        .trigger("Block the beam")
+        .hold("Keep the beam blocked")
+        .release("Now take your hand out");
+  }
+
+  /**
+   * {@link #triggeredAndReleased} in the words of a switch that's pressed by hand.
+   *
+   * @param signal reads the switch, normally open or normally closed; nobody may press it when the step opens
+   * @return the check
+   */
+  public static TriggeredAndReleased pressed(BooleanSupplier signal) {
+    return triggeredAndReleased(signal)
+        .title("Switch")
+        .words("pressed", "released")
+        .trigger("Press the switch")
+        .hold("Keep the switch pressed")
+        .release("Now let go of the switch");
   }
 
   /**
@@ -147,22 +167,29 @@ public final class Checks {
   }
 
   /**
-   * Fails if a sensor that should stay on goes off while someone moves its wires. They say when they're done. For a
-   * sensor that reads on with nobody touching it, such as a normally closed switch. The same as {@code
-   * watchUntilDone(noDropouts(...))}, with a light. The step needs an {@code ask}.
+   * Fails if a sensor changes while someone moves its wires, and nobody triggers it. They say when they're done. It
+   * works on a switch that's closed meanwhile, as a broken wire opens it. An open one reads the same with a broken wire.
    *
-   * @param signal reads the sensor: true while nobody touches it
+   * <p>The same as {@code watchUntilDone(noChange(...))}, with a light. The step needs an {@code ask}.
+   *
+   * @param signal reads the sensor, either way round
    * @return the check
    */
   public static Check sensorWiring(BooleanSupplier signal) {
+    var sensor = new Trigger(signal);
+    var untilDone = watchUntilDone(noChange(signal, "The sensor"));
     return new Guarded(
-        watchUntilDone(noDropouts(signal, "The sensor"))::begin,
-        Reading.light("Sensor", signal, "on", "off"),
+        () -> {
+          sensor.start();
+          return untilDone.begin();
+        },
+        Reading.light("Sensor", sensor, "changed", "steady"),
         true);
   }
 
   /**
-   * A signal that's on only after it has been on for a while without a break. It's off at once.
+   * A signal that's true only after it has been true for a while without a break. It's false at once. For a sensor that
+   * reads false when it's triggered, use {@link #debounced}.
    *
    * @param signal reads the sensor
    * @param seconds how long, seconds
@@ -173,7 +200,8 @@ public final class Checks {
   }
 
   /**
-   * A signal that's on only after it has been on for a while without a break. It's off at once.
+   * A signal that's true only after it has been true for a while without a break. It's false at once. For a sensor that
+   * reads false when it's triggered, use {@link #debounced}.
    *
    * @param signal reads the sensor
    * @param time how long
@@ -313,7 +341,35 @@ public final class Checks {
   }
 
   /**
-   * A signal that should stay on may not go off. It counts how often it does, and for how long.
+   * A signal may not change from what it read when the step opened, whichever that is. It counts how often it does, and
+   * for how long.
+   *
+   * @param signal reads it
+   * @return the guard
+   */
+  public static Guard noChange(BooleanSupplier signal) {
+    return noChange(signal, "The signal");
+  }
+
+  /**
+   * A signal may not change from what it read when the step opened, whichever that is. It counts how often it does, and
+   * for how long.
+   *
+   * @param signal reads it
+   * @param name what it's called in the message
+   * @return the guard
+   */
+  public static Guard noChange(BooleanSupplier signal, String name) {
+    return () -> {
+      var sensor = new Trigger(signal);
+      sensor.start();
+      return new CountTimes(sensor, name + " changed");
+    };
+  }
+
+  /**
+   * A signal that should be true may not go false, such as whether a device answers. It counts how often it does, and
+   * for how long. Unlike {@link #noChange}, it's also wrong if it's false when the step opens.
    *
    * @param signal reads it: true while all is well
    * @return the guard
@@ -323,35 +379,15 @@ public final class Checks {
   }
 
   /**
-   * A signal that should stay on may not go off. It counts how often it does, and for how long.
+   * A signal that should be true may not go false, such as whether a device answers. It counts how often it does, and
+   * for how long. Unlike {@link #noChange}, it's also wrong if it's false when the step opens.
    *
    * @param signal reads it: true while all is well
    * @param name what it's called in the message
    * @return the guard
    */
   public static Guard noDropouts(BooleanSupplier signal, String name) {
-    return () ->
-        new Guard.Try() {
-          private int m_count;
-          private double m_longest;
-          private double m_since = Double.NaN;
-
-          @Override
-          public String look(double now) {
-            if (!Double.isNaN(m_since)) {
-              m_longest = Math.max(m_longest, now - m_since);
-            }
-            if (signal.getAsBoolean()) {
-              m_since = Double.NaN;
-            } else if (Double.isNaN(m_since)) {
-              m_count++;
-              m_since = now;
-            }
-            return m_count == 0
-                ? ""
-                : name + " dropped out " + m_count + "×, longest " + Texts.amount(m_longest, "s");
-          }
-        };
+    return () -> new CountTimes(() -> !signal.getAsBoolean(), name + " dropped out");
   }
 
   /**
@@ -388,6 +424,55 @@ public final class Checks {
       return now ->
           rises.stream().map(BusRise::look).filter(text -> !text.isEmpty()).collect(Collectors.joining("; "));
     };
+  }
+
+  /** A yes or no sensor that's triggered when it reads something else than when the step opened. */
+  private static final class Trigger implements BooleanSupplier {
+    private final BooleanSupplier m_signal;
+    private boolean m_started;
+    private boolean m_atFirst;
+
+    Trigger(BooleanSupplier signal) {
+      m_signal = signal;
+    }
+
+    void start() {
+      m_atFirst = m_signal.getAsBoolean();
+      m_started = true;
+    }
+
+    @Override
+    public boolean getAsBoolean() {
+      return m_started && m_signal.getAsBoolean() != m_atFirst;
+    }
+  }
+
+  /** Counts how often something is wrong, and for how long at most. */
+  private static final class CountTimes implements Guard.Try {
+    private final BooleanSupplier m_isWrong;
+    private final String m_text;
+    private int m_count;
+    private double m_longest;
+    private double m_since = Double.NaN;
+
+    CountTimes(BooleanSupplier isWrong, String text) {
+      m_isWrong = isWrong;
+      m_text = text;
+    }
+
+    @Override
+    public String look(double now) {
+      if (!Double.isNaN(m_since)) {
+        m_longest = Math.max(m_longest, now - m_since);
+      }
+      if (!m_isWrong.getAsBoolean()) {
+        m_since = Double.NaN;
+      } else if (Double.isNaN(m_since)) {
+        m_count++;
+        m_since = now;
+      }
+      return m_count == 0 ? "" : m_text + " " + m_count + "×, longest " + Texts.amount(m_longest, "s");
+    }
   }
 
   /** How much a count went up in all. Going down doesn't take anything off. */
@@ -728,58 +813,177 @@ public final class Checks {
     }
   }
 
-  /** A sensor that has to go on and off again. Made with {@link Checks#beamBreak} or {@link Checks#pressed}. */
-  public static final class OnThenOff implements Check {
-    private final BooleanSupplier m_read;
-    private final String m_title;
-    private final String m_on;
-    private final String m_off;
-    private final String m_do;
-    private final String m_keep;
-    private final String m_undo;
-    private boolean m_sticky;
+  /** A sensor that has to be triggered. Made with {@link Checks#triggered}. */
+  public static final class Triggered implements Check {
+    private final Trigger m_sensor;
+    private String m_title = "Sensor";
+    private String m_on = "triggered";
+    private String m_off = "released";
+    private String m_trigger = "Trigger the sensor";
 
-    private OnThenOff(
-        BooleanSupplier read, String title, String on, String off, String todo, String keep, String undo) {
-      m_read = read;
-      m_title = title;
-      m_on = on;
-      m_off = off;
-      m_do = todo;
-      m_keep = keep;
-      m_undo = undo;
+    private Triggered(BooleanSupplier signal) {
+      m_sensor = new Trigger(signal);
     }
 
     /**
-     * For one person alone: the step's question comes after the sensor is off again, with what was seen.
+     * Sets the title of its light.
      *
+     * @param title the title
      * @return this
      */
-    public OnThenOff sticky() {
-      m_sticky = true;
+    public Triggered title(String title) {
+      m_title = title;
+      return this;
+    }
+
+    /**
+     * Sets what its light says.
+     *
+     * @param on when it's triggered
+     * @param off when it isn't
+     * @return this
+     */
+    public Triggered words(String on, String off) {
+      m_on = on;
+      m_off = off;
+      return this;
+    }
+
+    /**
+     * Tells the operator to trigger it.
+     *
+     * @param message what to do
+     * @return this
+     */
+    public Triggered trigger(String message) {
+      m_trigger = message;
       return this;
     }
 
     @Override
     public Reading reading() {
-      return Reading.light(m_title, m_read, m_on, m_off);
+      return Reading.light(m_title, m_sensor, m_on, m_off);
     }
 
     @Override
     public Try begin() {
+      m_sensor.start();
+      return look -> {
+        if (m_sensor.getAsBoolean()) {
+          return Progress.pass(m_on);
+        }
+        return look.last()
+            ? Progress.fail("stayed " + m_off, "It never read " + m_on)
+            : Progress.waiting(m_trigger);
+      };
+    }
+  }
+
+  /**
+   * A sensor that has to be triggered and released. Made with {@link Checks#triggeredAndReleased}, {@link
+   * Checks#beamBreak} or {@link Checks#pressed}.
+   */
+  public static final class TriggeredAndReleased implements Check {
+    private final Trigger m_sensor;
+    private String m_title = "Sensor";
+    private String m_on = "triggered";
+    private String m_off = "released";
+    private String m_trigger = "Trigger the sensor";
+    private String m_hold = "Keep it triggered";
+    private String m_release = "Now release it";
+    private boolean m_sticky;
+
+    private TriggeredAndReleased(BooleanSupplier signal) {
+      m_sensor = new Trigger(signal);
+    }
+
+    /**
+     * For one person alone: the step's question comes after the sensor is released, with what was seen.
+     *
+     * @return this
+     */
+    public TriggeredAndReleased sticky() {
+      m_sticky = true;
+      return this;
+    }
+
+    /**
+     * Sets the title of its light.
+     *
+     * @param title the title
+     * @return this
+     */
+    public TriggeredAndReleased title(String title) {
+      m_title = title;
+      return this;
+    }
+
+    /**
+     * Sets what its light says.
+     *
+     * @param on when it's triggered
+     * @param off when it isn't
+     * @return this
+     */
+    public TriggeredAndReleased words(String on, String off) {
+      m_on = on;
+      m_off = off;
+      return this;
+    }
+
+    /**
+     * Tells the operator to trigger it.
+     *
+     * @param message what to do
+     * @return this
+     */
+    public TriggeredAndReleased trigger(String message) {
+      m_trigger = message;
+      return this;
+    }
+
+    /**
+     * Tells the operator to keep it triggered while they answer.
+     *
+     * @param message what to do
+     * @return this
+     */
+    public TriggeredAndReleased hold(String message) {
+      m_hold = message;
+      return this;
+    }
+
+    /**
+     * Tells the operator to release it.
+     *
+     * @param message what to do
+     * @return this
+     */
+    public TriggeredAndReleased release(String message) {
+      m_release = message;
+      return this;
+    }
+
+    @Override
+    public Reading reading() {
+      return Reading.light(m_title, m_sensor, m_on, m_off);
+    }
+
+    @Override
+    public Try begin() {
+      m_sensor.start();
       return new Watching();
     }
 
     private enum Part {
-      START,
-      TURN_ON,
+      TRIGGER,
       ANSWER,
-      TURN_OFF,
+      RELEASE,
       SEEN
     }
 
     private final class Watching implements Try {
-      private Part m_part = Part.START;
+      private Part m_part = Part.TRIGGER;
       private double m_began;
       private boolean m_wasOn;
       private String m_measured = "";
@@ -789,40 +993,32 @@ public final class Checks {
         if (m_part == Part.SEEN) {
           return seen(look);
         }
-        boolean isOn = m_read.getAsBoolean();
-        if (isOn && !m_wasOn && m_part != Part.TURN_OFF) {
+        boolean isOn = m_sensor.getAsBoolean();
+        if (isOn && !m_wasOn) {
           m_began = look.now();
         }
         m_wasOn = isOn;
-        if (m_part == Part.START) {
-          if (isOn) {
-            // Stuck on, which a cut wire can look like.
-            return Progress.fail(
-                m_on + " from the start", "It read " + m_on + " before anyone touched it");
-          }
-          m_part = Part.TURN_ON;
-        }
 
         // One part can end and the next begin in the same look.
-        if (m_part == Part.TURN_ON) {
+        if (m_part == Part.TRIGGER) {
           if (!isOn) {
             return look.last()
                 ? Progress.fail("stayed " + m_off, "It never read " + m_on)
-                : Progress.waiting(m_do);
+                : Progress.waiting(m_trigger);
           }
           m_part = Part.ANSWER;
         }
         if (m_part == Part.ANSWER) {
           // Asked with it still on, unless it's sticky.
           if (!m_sticky && !look.answered()) {
-            return isOn ? Progress.ask(m_keep) : Progress.waiting(m_do);
+            return isOn ? Progress.ask(m_hold) : Progress.waiting(m_trigger);
           }
-          m_part = Part.TURN_OFF;
+          m_part = Part.RELEASE;
         }
         if (isOn) {
           return look.last()
               ? Progress.fail("stayed " + m_on, "It never went back to " + m_off)
-              : Progress.waiting(m_undo);
+              : Progress.waiting(m_release);
         }
         m_measured = m_on + " for " + Texts.seconds(look.now() - m_began) + " s, then " + m_off;
         m_part = Part.SEEN;

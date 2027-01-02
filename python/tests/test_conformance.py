@@ -38,6 +38,8 @@ from raptaboardlib import (
     seen,
     sensor_wiring,
     through_range,
+    triggered,
+    triggered_and_released,
     watch_until_done,
     within,
 )
@@ -140,6 +142,8 @@ class Robot:
             "moved": lambda: moved(sensor, at_least=given[0], unit="turns"),
             "through_range": lambda: through_range(sensor, *given, unit="turns"),
             "seen": lambda: seen(sensor),
+            "triggered": lambda: triggered(sensor),
+            "triggered_and_released": lambda: triggered_and_released(sensor, **sticky),
             "beam_break": lambda: beam_break(sensor, **sticky),
             "pressed": lambda: pressed(sensor, **sticky),
             "sensor_wiring": lambda: sensor_wiring(sensor),

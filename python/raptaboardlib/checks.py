@@ -6,12 +6,13 @@ function that reads the sensor, not its value now, so it can look again
 every loop:
 
 - :func:`moved`: turned or pushed far enough by hand.
-- :func:`beam_break`: a beam was blocked, and then clear again.
-- :func:`pressed`: a limit switch was pressed, and then let go.
+- :func:`triggered`: a sensor changed: a switch, a beam, a magnet.
+- :func:`triggered_and_released`: it changed, and then changed back.
+- :func:`beam_break` and :func:`pressed`: the same, with the words for a beam and for a switch.
 - :func:`through_range`: moved by hand from one end of its range to the other.
 - :func:`within`: a reading stayed close to a target.
 - :func:`can_wiring`: no errors on the CAN buses while someone moves the wires.
-- :func:`sensor_wiring`: a sensor that should stay on did, while someone moves its wires.
+- :func:`sensor_wiring`: a sensor didn't change while someone moves its wires.
 - :func:`seen`: anything else, as a function that is true or false.
 
 Example:
@@ -23,8 +24,8 @@ Example:
 When one of those isn't enough, build on it. Nothing here is judged unless you ask:
 
 - **Filters** clean up a signal: :func:`on_for`, :func:`debounced`.
-- **Guards** say what must not happen meanwhile: :func:`no_flicker`, :func:`no_dropouts`, :func:`no_can_errors`,
-  :func:`no_increase`.
+- **Guards** say what must not happen meanwhile: :func:`no_flicker`, :func:`no_change`, :func:`no_dropouts`,
+  :func:`no_can_errors`, :func:`no_increase`.
 - :func:`check_while` is a check that also fails if a guard sees something. :func:`watch_until_done` is only guards, until the
   operator says they're done.
 
@@ -277,86 +278,158 @@ def seen(condition: Callable[[], bool], message: str = "", *, measured: Callable
     return watch
 
 
-def _on_then_off(
-    read: Callable[[], bool], sticky: bool, title: str, on: str, off: str, do: str, keep: str, undo: str
+class _Trigger:
+    """A yes or no sensor that's triggered when it reads something else than when the step opened."""
+
+    def __init__(self, signal: Callable[[], bool]) -> None:
+        self._signal = signal
+        self._at_first: bool | None = None
+
+    def start(self) -> None:
+        self._at_first = bool(self._signal())
+
+    def __call__(self) -> bool:
+        return self._at_first is not None and bool(self._signal()) != self._at_first
+
+
+def triggered(
+    signal: Callable[[], bool],
+    *,
+    title: str = "Sensor",
+    on: str = "triggered",
+    off: str = "released",
+    trigger: str = "Trigger the sensor",
 ) -> Check:
-    """A sensor that goes on and off again; the texts say it in the sensor's own words."""
+    """Passes once a sensor is triggered: a switch, a beam, a Hall effect sensor, or any other that's true or false.
+
+    It makes no difference which way round it reads, normally open or normally
+    closed: what it reads when the step opens is released, and the other is
+    triggered. So it has to be released when the step opens.
+
+    Args:
+        signal: Reads the sensor.
+        title: The title of its light.
+        on: What the light says when it's triggered.
+        off: What it says when it isn't.
+        trigger: Tells the operator to trigger it.
+
+    Example:
+        >>> check = triggered(lambda: False, trigger="Move the elevator to the top")
+    """
+    sensor = _Trigger(signal)
 
     def watch(look: Look) -> Watching:
-        if read():
-            # Stuck on, which a cut wire can look like.
-            return Found(False, f"{on} from the start", f"It read {on} before anyone touched it")
-        while not read():
+        sensor.start()
+        while not sensor():
             if look.last:
                 return Found(False, f"stayed {off}", f"It never read {on}")
-            look = yield do
+            look = yield trigger
+        return Found(True, on)
+
+    return CheckWithReading(watch, Reading(sensor, title, on, off))
+
+
+def triggered_and_released(
+    signal: Callable[[], bool],
+    *,
+    sticky: bool = False,
+    title: str = "Sensor",
+    on: str = "triggered",
+    off: str = "released",
+    trigger: str = "Trigger the sensor",
+    hold: str = "Keep it triggered",
+    release: str = "Now release it",
+) -> Check:
+    """Passes once a sensor is triggered and then released again. Like :func:`triggered`, it reads either way round.
+
+    The step's question is asked while it's still triggered, so one person
+    keeps it there and the other answers. It doesn't judge how steady the
+    signal is: add :func:`no_flicker` for that.
+
+    Args:
+        signal: Reads the sensor.
+        sticky: For one person alone. The question comes after the sensor is
+            released, with what was seen.
+        title: The title of its light.
+        on: What the light says when it's triggered.
+        off: What it says when it isn't.
+        trigger: Tells the operator to trigger it.
+        hold: To keep it that way while they answer.
+        release: To release it.
+
+    Example:
+        >>> check = triggered_and_released(lambda: False, trigger="Hold a magnet to it", release="Take it away")
+    """
+    sensor = _Trigger(signal)
+
+    def watch(look: Look) -> Watching:
+        sensor.start()
+        while not sensor():
+            if look.last:
+                return Found(False, f"stayed {off}", f"It never read {on}")
+            look = yield trigger
         began, is_on = look.now, True
         # Asked with it still on, unless it's sticky.
         while not sticky and not look.answered:
-            look = yield Ask(keep) if is_on else do
-            if (now_on := bool(read())) and not is_on:
+            look = yield Ask(hold) if is_on else trigger
+            if (now_on := sensor()) and not is_on:
                 began = look.now
             is_on = now_on
-        while read():
+        while sensor():
             if look.last:
                 return Found(False, f"stayed {on}", f"It never went back to {off}")
-            look = yield undo
+            look = yield release
         measured = f"{on} for {look.now - began:.1f} s, then {off}"
         while not look.answered:
             look = yield Ask(f"Seen: {measured}")
         return Found(True, measured)
 
-    return CheckWithReading(watch, Reading(read, title, on, off))
+    return CheckWithReading(watch, Reading(sensor, title, on, off))
 
 
-def beam_break(broken: Callable[[], bool], *, sticky: bool = False) -> Check:
-    """Passes when a beam break sensor sees a hand come and go.
-
-    It has to read clear first, then broken, then clear. The step's question
-    is asked while the beam is still blocked, so one person holds their hand
-    there and the other answers. It doesn't judge how steady the signal is:
-    add :func:`no_flicker` for that.
+def beam_break(signal: Callable[[], bool], *, sticky: bool = False) -> Check:
+    """:func:`triggered_and_released` in the words of a beam break sensor: a hand comes and goes.
 
     Args:
-        broken: Reads the sensor: true while the beam is blocked.
+        signal: Reads the sensor, either way round. The beam has to be clear when the step opens.
         sticky: For one person alone. The question comes after the beam is
             clear again, with what was seen.
 
     Example:
         >>> check = beam_break(lambda: False, sticky=True)
     """
-    return _on_then_off(
-        broken,
-        sticky,
+    return triggered_and_released(
+        signal,
+        sticky=sticky,
         title="Beam",
         on="broken",
         off="clear",
-        do="Block the beam",
-        keep="Keep the beam blocked",
-        undo="Now take your hand out",
+        trigger="Block the beam",
+        hold="Keep the beam blocked",
+        release="Now take your hand out",
     )
 
 
-def pressed(is_pressed: Callable[[], bool], *, sticky: bool = False) -> Check:
-    """Passes when a limit switch is pressed and let go. It works like :func:`beam_break`.
+def pressed(signal: Callable[[], bool], *, sticky: bool = False) -> Check:
+    """:func:`triggered_and_released` in the words of a switch that's pressed by hand.
 
     Args:
-        is_pressed: Reads the switch: true while it's pressed.
+        signal: Reads the switch, normally open or normally closed. Nobody may press it when the step opens.
         sticky: For one person alone. The question comes after the switch is
             let go, with what was seen.
 
     Example:
         >>> check = pressed(lambda: False)
     """
-    return _on_then_off(
-        is_pressed,
-        sticky,
+    return triggered_and_released(
+        signal,
+        sticky=sticky,
         title="Switch",
         on="pressed",
         off="released",
-        do="Press the switch",
-        keep="Keep the switch pressed",
-        undo="Now let go of the switch",
+        trigger="Press the switch",
+        hold="Keep the switch pressed",
+        release="Now let go of the switch",
     )
 
 
@@ -369,7 +442,9 @@ a loop: it takes the time in seconds, and returns what's wrong, or nothing.
 
 
 def on_for(signal: Callable[[], bool], for_s: float) -> Callable[[], bool]:
-    """A signal that's on only after it has been on for a while without a break. It's off at once.
+    """A signal that's true only after it has been true for a while without a break. It's false at once.
+
+    For a sensor that reads false when it's triggered, use :func:`debounced`.
 
     Args:
         signal: Reads the sensor.
@@ -431,8 +506,49 @@ def no_flicker(signal: Callable[[], bool], *, changes: int, within_s: float) -> 
     return begin
 
 
+def _count_times(is_wrong: Callable[[], bool], text: str) -> Callable[[float], str]:
+    """Counts how often something is wrong, and for how long at most."""
+    count, longest, since = 0, 0.0, None
+
+    def look(now: float) -> str:
+        nonlocal count, longest, since
+        if since is not None:
+            longest = max(longest, now - since)
+        if not is_wrong():
+            since = None
+        elif since is None:
+            count, since = count + 1, now
+        return f"{text} {count}\u00d7, longest {_amount(longest, 's')}" if count else ""
+
+    return look
+
+
+def no_change(signal: Callable[[], bool], name: str = "The signal") -> Guard:
+    """A signal may not change from what it read when the step opened, whichever that is.
+
+    It counts how often it does, and for how long.
+
+    Args:
+        signal: Reads it.
+        name: What it's called in the message.
+
+    Example:
+        >>> guard = no_change(lambda: False, "The limit switch")
+    """
+
+    def begin() -> Callable[[float], str]:
+        sensor = _Trigger(signal)
+        sensor.start()
+        return _count_times(sensor, f"{name} changed")
+
+    return begin
+
+
 def no_dropouts(signal: Callable[[], bool], name: str = "The signal") -> Guard:
-    """A signal that should stay on may not go off. It counts how often it does, and for how long.
+    """A signal that should be true may not go false, such as whether a device answers.
+
+    It counts how often it does, and for how long. Unlike :func:`no_change`,
+    it's also wrong if it's false when the step opens.
 
     Args:
         signal: Reads it: true while all is well.
@@ -441,23 +557,7 @@ def no_dropouts(signal: Callable[[], bool], name: str = "The signal") -> Guard:
     Example:
         >>> guard = no_dropouts(lambda: True, "The feeder")
     """
-
-    def begin() -> Callable[[float], str]:
-        count, longest, since = 0, 0.0, None
-
-        def look(now: float) -> str:
-            nonlocal count, longest, since
-            if since is not None:
-                longest = max(longest, now - since)
-            if signal():
-                since = None
-            elif since is None:
-                count, since = count + 1, now
-            return f"{name} dropped out {count}\u00d7, longest {_amount(longest, 's')}" if count else ""
-
-        return look
-
-    return begin
+    return lambda: _count_times(lambda: not signal(), f"{name} dropped out")
 
 
 class _Rise:
@@ -630,17 +730,23 @@ def can_wiring(*buses: CANPort) -> Check:
 
 
 def sensor_wiring(signal: Callable[[], bool]) -> Check:
-    """Fails if a sensor that should stay on goes off while someone moves its wires. They say when they're done.
+    """Fails if a sensor changes while someone moves its wires, and nobody triggers it. They say when they're done.
 
-    For a sensor that reads on with nobody touching it, such as a normally
-    closed switch. The same as ``watch_until_done(no_dropouts(...))``, with a
-    light. The step needs an ``ask``.
+    It works on a switch that's closed meanwhile, as a broken wire opens it. An
+    open one reads the same with a broken wire. The same as
+    ``watch_until_done(no_change(...))``, with a light. The step needs an ``ask``.
 
     Args:
-        signal: Reads the sensor: true while nobody touches it.
+        signal: Reads the sensor, either way round.
 
     Example:
         >>> check = sensor_wiring(lambda: True)
     """
-    watch = watch_until_done(no_dropouts(signal, "The sensor"))
-    return CheckWithReading(watch, Reading(signal, "Sensor", "on", "off"), needs_ask=True)
+    sensor = _Trigger(signal)
+    until_done = watch_until_done(no_change(signal, "The sensor"))
+
+    def watch(look: Look) -> Watching:
+        sensor.start()
+        return until_done(look)
+
+    return CheckWithReading(watch, Reading(sensor, "Sensor", "changed", "steady"), needs_ask=True)

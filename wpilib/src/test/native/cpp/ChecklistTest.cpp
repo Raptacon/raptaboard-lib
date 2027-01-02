@@ -309,12 +309,18 @@ TEST_CASE_METHOD(Runs, "What a check reads is shown on its step") {
   std::string readings = "/raptaboard/Checklists/Readings/arm/";
   auto light = m_nt.GetBooleanTopic(readings + "beam").Subscribe(false);
   Open("arm", "beam");
-  CHECK(light.Get());
-  // Stuck on: it failed, and the light still follows the sensor.
-  CHECK_FALSE(Step().at("passed").get_bool());
+  // What it reads at first is clear, whichever way round it is.
+  CHECK_FALSE(light.Get());
   m_beam = false;
   m_rb->Update();
-  CHECK_FALSE(light.Get());
+  CHECK(light.Get());
+  // Once it has passed, the light still follows the sensor.
+  for (bool isBroken : {false, true}) {
+    m_beam = !isBroken;
+    m_rb->Update();
+    CHECK(Step().at("passed").get_bool());
+    CHECK(light.Get() == isBroken);
+  }
   CHECK_FALSE(Exists(readings + "turn"));  // only the step it's at
   Open("arm", "turn");
   auto number = m_nt.GetDoubleTopic(readings + "turn").Subscribe(-1);
@@ -483,6 +489,27 @@ TEST_CASE("Each try of a guard starts fresh") {
   isOn = true;
   CHECK(first(0.5_s) == "The feeder dropped out 1×, longest 0.5 s");
   CHECK(guard()(1_s) == "");
+}
+
+TEST_CASE("No change has no dropout from the start") {
+  CHECK(NoChange([] { return false; })()(0_s) == "");
+  CHECK(NoDropouts([] { return false; })()(0_s) ==
+        "The signal dropped out 1×, longest 0 s");
+}
+
+TEST_CASE("A sensor's own words, and a light that knows which way round") {
+  bool isAway = true;
+  auto top =
+      Triggered([&] { return isAway; }, {.title = "Top", .on = "at the top"});
+  const auto* light = detail::Access::GetReading(top);
+  REQUIRE(light);
+  CHECK_FALSE(detail::Access::ReadLight(*light));
+  auto look = detail::Access::Begin(top)();
+  CHECK(detail::Access::Reason(look({.last = true})) ==
+        "It never read at the top");
+  isAway = false;
+  CHECK(detail::Access::ReadLight(*light));
+  CHECK(detail::Access::Measured(look({})) == "at the top");
 }
 
 TEST_CASE("A count that isn't a number") {
