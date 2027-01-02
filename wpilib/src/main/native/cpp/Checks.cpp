@@ -263,16 +263,46 @@ class TriggerAndRelease {
 }  // namespace
 
 Check Triggered(std::function<bool()> signal, const TriggeredOptions& options) {
+  return TriggeredFor(std::move(signal), 0_s,
+                      {.title = options.title,
+                       .on = options.on,
+                       .off = options.off,
+                       .trigger = options.trigger});
+}
+
+Check TriggeredFor(std::function<bool()> signal, wpi::units::second_t time,
+                   const TriggeredForOptions& options) {
   Trigger sensor{std::move(signal)};
   auto begin = [=] {
     sensor.Start();
-    return [=](const Look& look) {
-      if (sensor()) {
-        return Progress::Pass(options.on);
+    std::optional<wpi::units::second_t> since;
+    std::optional<wpi::units::second_t> longest;
+    return [=](const Look& look) mutable {
+      if (!sensor()) {
+        since.reset();
+      } else if (!since) {
+        since = look.now;
       }
-      return look.last ? Progress::Fail("stayed " + options.off,
-                                        "It never read " + options.on)
-                       : Progress::Waiting(options.trigger);
+      auto measured = [&] {
+        return options.on + " for " + AmountText(longest->value(), "s");
+      };
+      if (since) {
+        longest =
+            wpi::units::math::max(longest.value_or(0_s), look.now - *since);
+        // Not exactly, as times are sums of loops.
+        if (*longest >= time - 1_us) {
+          return Progress::Pass(time > 0_s ? measured() : options.on);
+        }
+      }
+      if (!look.last) {
+        return Progress::Waiting(since ? options.hold : options.trigger);
+      }
+      return longest ? Progress::Fail(
+                           measured(),
+                           std::format("It has to stay {} for {}", options.on,
+                                       AmountText(time.value(), "s")))
+                     : Progress::Fail("stayed " + options.off,
+                                      "It never read " + options.on);
     };
   };
   return Check{begin,
@@ -315,14 +345,6 @@ Check Pressed(std::function<bool()> signal, const StickyOptions& options) {
 namespace {
 
 using GuardLook = std::function<std::string(wpi::units::second_t)>;
-
-std::function<bool()> Filtered(std::function<bool()> signal,
-                               wpi::units::second_t time,
-                               wpi::math::Debouncer::DebounceType type) {
-  // Shared, as the check and its widget each have a copy of the signal.
-  auto filter = std::make_shared<wpi::math::Debouncer>(time, type);
-  return [=] { return filter->Calculate(signal()); };
-}
 
 /// Counts how often something is wrong, and for how long at most.
 class CountTimes {
@@ -443,14 +465,12 @@ std::string JoinTexts(const std::vector<std::string>& texts) {
 
 }  // namespace
 
-std::function<bool()> OnFor(std::function<bool()> signal,
-                            wpi::units::second_t time) {
-  return Filtered(std::move(signal), time, wpi::math::Debouncer::RISING);
-}
-
 std::function<bool()> Debounced(std::function<bool()> signal,
                                 wpi::units::second_t time) {
-  return Filtered(std::move(signal), time, wpi::math::Debouncer::BOTH);
+  // Shared, as the check and its light each have a copy of the signal.
+  auto filter =
+      std::make_shared<wpi::math::Debouncer>(time, wpi::math::Debouncer::BOTH);
+  return [=] { return filter->Calculate(signal()); };
 }
 
 Guard NoFlicker(std::function<bool()> signal, int changes,
@@ -544,6 +564,37 @@ Check CheckWhile(const Check& check, const std::vector<Guard>& guards) {
   return Access::WithNeedsAsk(
       Check{begin, reading ? std::optional{*reading} : std::nullopt},
       Access::NeedsAsk(check));
+}
+
+Check StartFromCleared(const Check& check, std::function<bool()> cleared,
+                       std::string_view message) {
+  // Whether the newest try has begun, which the light has to know too.
+  auto hasBegun = std::make_shared<bool>(false);
+  auto begin = [=, message = std::string{message}] {
+    *hasBegun = false;
+    return [=, checking = Check::Try{}](const Look& look) mutable {
+      if (!checking) {
+        if (!cleared()) {
+          return look.last ? Progress::Fail("", "It was never cleared")
+                           : Progress::Waiting(message);
+        }
+        checking = Access::Begin(check)();
+        *hasBegun = true;
+      }
+      return checking(look);
+    };
+  };
+  std::optional<Reading> reading;
+  if (const auto* inner = Access::GetReading(check)) {
+    reading = *inner;
+    if (!Access::IsNumber(*inner)) {
+      // Until it begins, the check can't know what triggered is.
+      reading = Access::WithLight(*inner, [=, light = *inner] {
+        return *hasBegun ? Access::ReadLight(light) : !cleared();
+      });
+    }
+  }
+  return Access::WithNeedsAsk(Check{begin, reading}, Access::NeedsAsk(check));
 }
 
 Check WatchUntilDone(const std::vector<Guard>& guards) {

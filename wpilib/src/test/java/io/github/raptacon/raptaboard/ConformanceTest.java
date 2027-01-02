@@ -37,7 +37,7 @@ class ConformanceTest extends MotorTables {
   private static final double SETTLED = 0.1;
   private static final double LAST = 0.5;
   private static final Set<String> ABOUT =
-      Set.of("command", "check", "sticky", "ask", "limit", "toggle", "idle", "filter", "guards");
+      Set.of("command", "check", "sticky", "ask", "limit", "toggle", "idle", "filter", "guards", "cleared");
 
   private final Map<String, Object> m_inputs =
       new HashMap<>(
@@ -125,7 +125,6 @@ class ConformanceTest extends MotorTables {
     var filter = filters.entrySet().iterator().next();
     double seconds = numbers(filter.getValue())[0];
     return switch ((String) filter.getKey()) {
-      case "on_for" -> Checks.onFor(this::isOn, seconds);
       case "debounced" -> Checks.debounced(this::isOn, seconds);
       default -> throw new IllegalArgumentException("this runner doesn't know " + filter.getKey());
     };
@@ -155,6 +154,9 @@ class ConformanceTest extends MotorTables {
       return Checks.watchUntilDone(guards);
     }
     var check = checkAlone(about);
+    if (about.get("cleared") instanceof Boolean cleared) {
+      check = Checks.startFromCleared(check, () -> isOn() == cleared);
+    }
     return guards.length == 0 ? check : Checks.checkWhile(check, guards);
   }
 
@@ -169,6 +171,7 @@ class ConformanceTest extends MotorTables {
       case "through_range" -> Checks.throughRange(this::number, given[0], given[1]).unit("turns");
       case "seen" -> Checks.seen(sensor);
       case "triggered" -> Checks.triggered(sensor);
+      case "triggered_for" -> Checks.triggeredFor(sensor, given[0]);
       case "triggered_and_released" ->
           sticky ? Checks.triggeredAndReleased(sensor).sticky() : Checks.triggeredAndReleased(sensor);
       case "beam_break" -> sticky ? Checks.beamBreak(sensor).sticky() : Checks.beamBreak(sensor);

@@ -330,6 +330,31 @@ class ChecklistRunnerTest extends Tables {
   }
 
   @Test
+  void theLightWhileItWaitsToBeCleared() {
+    m_beam = true;
+    var check = startFromCleared(beamBreak(() -> m_beam), () -> !m_beam, "Empty it");
+    var light = check.reading().m_light;
+    var first = check.begin();
+    assertEquals("Empty it", first.look(new Look(0, false, false)).m_message);
+    assertTrue(light.getAsBoolean());
+    m_beam = false;
+    assertEquals("Block the beam", first.look(new Look(1, false, false)).m_message);
+    assertFalse(light.getAsBoolean());
+    m_beam = true;
+    assertTrue(light.getAsBoolean());
+    // Another try, with the hand still there.
+    assertEquals("Empty it", check.begin().look(new Look(2, false, false)).m_message);
+    assertTrue(light.getAsBoolean());
+  }
+
+  @Test
+  void waitingToBeClearedKeepsTheRestOfTheCheck() {
+    assertNull(startFromCleared(seen(() -> false), () -> true).reading());
+    assertEquals("Moved", startFromCleared(moved(() -> 0, 1), () -> true).reading().m_title);
+    assertTrue(startFromCleared(sensorWiring(() -> true), () -> true).needsAsk());
+  }
+
+  @Test
   void wordsOfTheirOwn() {
     var top = triggered(() -> m_beam).title("Top").words("at the top", "away").trigger("Push it up");
     assertEquals("Top", top.reading().m_title);
@@ -377,7 +402,11 @@ class ChecklistRunnerTest extends Tables {
     m_beam = true;
     assertEquals("The signal flickers: 2 changes in 0.5 s", guard.look(1.5));
     m_beam = false;
-    assertFalse(onFor(() -> m_beam, Milliseconds.of(50)).getAsBoolean());
+    var held = triggeredFor(() -> m_beam, Milliseconds.of(500)).hold("Stay").begin();
+    m_beam = true;
+    assertEquals("Stay", held.look(new Look(0, false, false)).m_message);
+    assertEquals("triggered for 0.5 s", held.look(new Look(0.5, false, false)).m_measured);
+    m_beam = false;
     assertFalse(debounced(() -> m_beam, Milliseconds.of(50)).getAsBoolean());
   }
 

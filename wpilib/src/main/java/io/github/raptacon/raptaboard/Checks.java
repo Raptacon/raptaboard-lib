@@ -27,7 +27,8 @@ import org.wpilib.units.measure.Time;
  * <p>When one of those isn't enough, build on it. Nothing here is judged unless you ask:
  *
  * <ul>
- *   <li>Filters clean up a signal: {@link #onFor}, {@link #debounced}.
+ *   <li>{@link #debounced} is a filter: it cleans up a signal.
+ *   <li>{@link #startFromCleared} has the operator clear the sensor before a check begins.
  *   <li>Guards say what must not happen meanwhile: {@link #noFlicker}, {@link #noChange}, {@link #noDropouts},
  *       {@link #noCanErrors}, {@link #noIncrease}.
  *   <li>{@link #checkWhile} is a check that also fails if a guard sees something. {@link #watchUntilDone} is only
@@ -86,13 +87,38 @@ public final class Checks {
    * Passes once a sensor is triggered: a switch, a beam, a Hall effect sensor, or any other that's true or false.
    *
    * <p>It makes no difference which way round it reads, normally open or normally closed: what it reads when the step
-   * opens is released, and the other is triggered. So it has to be released when the step opens.
+   * opens is released, and the other is triggered. So it has to be released when the step opens; {@link
+   * #startFromCleared} sees to that.
    *
    * @param signal reads the sensor
    * @return the check
    */
   public static Triggered triggered(BooleanSupplier signal) {
-    return new Triggered(signal);
+    return new Triggered(signal, 0);
+  }
+
+  /**
+   * Passes once a sensor has been triggered for a while without a break. Like {@link #triggered}, it reads either way
+   * round.
+   *
+   * @param signal reads the sensor
+   * @param seconds how long, seconds
+   * @return the check
+   */
+  public static Triggered triggeredFor(BooleanSupplier signal, double seconds) {
+    return new Triggered(signal, seconds);
+  }
+
+  /**
+   * Passes once a sensor has been triggered for a while without a break. Like {@link #triggered}, it reads either way
+   * round.
+   *
+   * @param signal reads the sensor
+   * @param time how long
+   * @return the check
+   */
+  public static Triggered triggeredFor(BooleanSupplier signal, Time time) {
+    return triggeredFor(signal, time.in(Seconds));
   }
 
   /**
@@ -188,30 +214,6 @@ public final class Checks {
   }
 
   /**
-   * A signal that's true only after it has been true for a while without a break. It's false at once. For a sensor that
-   * reads false when it's triggered, use {@link #debounced}.
-   *
-   * @param signal reads the sensor
-   * @param seconds how long, seconds
-   * @return the signal, to give to a check
-   */
-  public static BooleanSupplier onFor(BooleanSupplier signal, double seconds) {
-    return filtered(signal, seconds, DebounceType.RISING);
-  }
-
-  /**
-   * A signal that's true only after it has been true for a while without a break. It's false at once. For a sensor that
-   * reads false when it's triggered, use {@link #debounced}.
-   *
-   * @param signal reads the sensor
-   * @param time how long
-   * @return the signal, to give to a check
-   */
-  public static BooleanSupplier onFor(BooleanSupplier signal, Time time) {
-    return onFor(signal, time.in(Seconds));
-  }
-
-  /**
    * A signal that changes only once it has kept its new value for a while, both ways.
    *
    * @param signal reads the sensor
@@ -219,7 +221,8 @@ public final class Checks {
    * @return the signal, to give to a check
    */
   public static BooleanSupplier debounced(BooleanSupplier signal, double seconds) {
-    return filtered(signal, seconds, DebounceType.BOTH);
+    var filter = new Debouncer(seconds, DebounceType.BOTH);
+    return () -> filter.calculate(signal.getAsBoolean());
   }
 
   /**
@@ -233,9 +236,28 @@ public final class Checks {
     return debounced(signal, time.in(Seconds));
   }
 
-  private static BooleanSupplier filtered(BooleanSupplier signal, double seconds, DebounceType type) {
-    var filter = new Debouncer(seconds, type);
-    return () -> filter.calculate(signal.getAsBoolean());
+  /**
+   * Has the operator clear the sensor before a check begins: "Clear the sensor first".
+   *
+   * @param check begins once it's cleared
+   * @param cleared says whether it is: true when nothing triggers the sensor
+   * @return the check
+   */
+  public static Check startFromCleared(Check check, BooleanSupplier cleared) {
+    return startFromCleared(check, cleared, "Clear the sensor first");
+  }
+
+  /**
+   * Has the operator clear the sensor, or whatever else is in the way, before a check begins. {@link #triggered} and
+   * the like take what a sensor reads at first for released. This makes sure that it is.
+   *
+   * @param check begins once it's cleared
+   * @param cleared says whether it is: true when nothing triggers the sensor
+   * @param message tells the operator what to do until then
+   * @return the check
+   */
+  public static Check startFromCleared(Check check, BooleanSupplier cleared, String message) {
+    return new FromCleared(check, cleared, message);
   }
 
   /**
@@ -522,6 +544,55 @@ public final class Checks {
         parts.add("shut itself off " + Texts.number(off) + "×");
       }
       return parts.isEmpty() ? "" : m_bus.name() + ": " + String.join(", ", parts);
+    }
+  }
+
+  /** A check that begins once something is cleared. */
+  private static final class FromCleared implements Check {
+    private final Check m_check;
+    private final BooleanSupplier m_cleared;
+    private final String m_message;
+
+    /** The newest try of the check, once it has begun. */
+    private Try m_checking;
+
+    FromCleared(Check check, BooleanSupplier cleared, String message) {
+      m_check = check;
+      m_cleared = cleared;
+      m_message = message;
+    }
+
+    @Override
+    public boolean needsAsk() {
+      return m_check.needsAsk();
+    }
+
+    @Override
+    public Reading reading() {
+      var reading = m_check.reading();
+      if (reading == null || reading.m_light == null) {
+        return reading;
+      }
+      // Until it begins, the check can't know what triggered is.
+      return Reading.light(
+          reading.m_title,
+          () -> m_checking == null ? !m_cleared.getAsBoolean() : reading.m_light.getAsBoolean(),
+          reading.m_on,
+          reading.m_off);
+    }
+
+    @Override
+    public Try begin() {
+      m_checking = null;
+      return look -> {
+        if (m_checking == null) {
+          if (!m_cleared.getAsBoolean()) {
+            return look.last() ? Progress.fail("", "It was never cleared") : Progress.waiting(m_message);
+          }
+          m_checking = m_check.begin();
+        }
+        return m_checking.look(look);
+      };
     }
   }
 
@@ -813,7 +884,7 @@ public final class Checks {
     }
   }
 
-  /** A sensor that has to be triggered. Made with {@link Checks#triggered}. */
+  /** A sensor that has to be triggered. Made with {@link Checks#triggered} or {@link Checks#triggeredFor}. */
   public static final class Triggered implements Check {
     private final Trigger m_sensor;
     private String m_title = "Sensor";
@@ -821,8 +892,23 @@ public final class Checks {
     private String m_off = "released";
     private String m_trigger = "Trigger the sensor";
 
-    private Triggered(BooleanSupplier signal) {
+    private String m_hold = "Keep it triggered";
+    private final double m_for;
+
+    private Triggered(BooleanSupplier signal, double seconds) {
       m_sensor = new Trigger(signal);
+      m_for = seconds;
+    }
+
+    /**
+     * Tells the operator to keep it triggered, for {@link Checks#triggeredFor}.
+     *
+     * @param message what to do
+     * @return this
+     */
+    public Triggered hold(String message) {
+      m_hold = message;
+      return this;
     }
 
     /**
@@ -868,13 +954,37 @@ public final class Checks {
     @Override
     public Try begin() {
       m_sensor.start();
-      return look -> {
-        if (m_sensor.getAsBoolean()) {
-          return Progress.pass(m_on);
+      return new Try() {
+        private double m_since = Double.NaN;
+        private double m_longest = Double.NaN;
+
+        @Override
+        public Progress look(Look look) {
+          if (!m_sensor.getAsBoolean()) {
+            m_since = Double.NaN;
+          } else if (Double.isNaN(m_since)) {
+            m_since = look.now();
+          }
+          boolean isOn = !Double.isNaN(m_since);
+          if (isOn) {
+            double held = look.now() - m_since;
+            m_longest = Double.isNaN(m_longest) ? held : Math.max(m_longest, held);
+            // Not exactly, as times are sums of loops.
+            if (m_longest >= m_for - 1e-6) {
+              return Progress.pass(m_for > 0 ? measured() : m_on);
+            }
+          }
+          if (!look.last()) {
+            return Progress.waiting(isOn ? m_hold : m_trigger);
+          }
+          return Double.isNaN(m_longest)
+              ? Progress.fail("stayed " + m_off, "It never read " + m_on)
+              : Progress.fail(measured(), "It has to stay " + m_on + " for " + Texts.amount(m_for, "s"));
         }
-        return look.last()
-            ? Progress.fail("stayed " + m_off, "It never read " + m_on)
-            : Progress.waiting(m_trigger);
+
+        private String measured() {
+          return m_on + " for " + Texts.amount(m_longest, "s");
+        }
       };
     }
   }

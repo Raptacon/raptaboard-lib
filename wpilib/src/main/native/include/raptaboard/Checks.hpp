@@ -176,13 +176,36 @@ struct TriggeredOptions {
  *
  * It makes no difference which way round it reads, normally open or normally
  * closed: what it reads when the step opens is released, and the other is
- * triggered. So it has to be released when the step opens.
+ * triggered. So it has to be released when the step opens; StartFromCleared
+ * sees to that.
  *
  * @param signal reads the sensor
  * @param options what's different from usual
  */
 Check Triggered(std::function<bool()> signal,
                 const TriggeredOptions& options = {});
+
+struct TriggeredForOptions {
+  /// The title of its light.
+  std::string title = "Sensor";
+  /// What the light says when it's triggered, and when it isn't.
+  std::string on = "triggered";
+  std::string off = "released";
+  /// Tells the operator to trigger it, and to keep it that way.
+  std::string trigger = "Trigger the sensor";
+  std::string hold = "Keep it triggered";
+};
+
+/**
+ * Passes once a sensor has been triggered for a while without a break. Like
+ * Triggered, it reads either way round.
+ *
+ * @param signal reads the sensor
+ * @param time how long
+ * @param options what's different from usual
+ */
+Check TriggeredFor(std::function<bool()> signal, wpi::units::second_t time,
+                   const TriggeredForOptions& options = {});
 
 struct TriggeredAndReleasedOptions {
   /// For one person alone: the step's question comes after the sensor is
@@ -265,12 +288,6 @@ Check SensorWiring(std::function<bool()> signal);
 
 // The parts to build your own from. Nothing here is judged unless you ask.
 
-/// A signal that's true only after it has been true for a while without a
-/// break. It's false at once. For a sensor that reads false when it's
-/// triggered, use Debounced.
-std::function<bool()> OnFor(std::function<bool()> signal,
-                            wpi::units::second_t time);
-
 /// A signal that changes only once it has kept its new value for a while, both
 /// ways.
 std::function<bool()> Debounced(std::function<bool()> signal,
@@ -347,6 +364,18 @@ Guard NoCanErrors(const std::vector<wpi::CANPort>& buses);
  * @param guards what must not happen meanwhile
  */
 Check CheckWhile(const Check& check, const std::vector<Guard>& guards);
+
+/**
+ * Has the operator clear the sensor, or whatever else is in the way, before a
+ * check begins. Triggered and the like take what a sensor reads at first for
+ * released. This makes sure that it is.
+ *
+ * @param check begins once it's cleared
+ * @param cleared says whether it is: true when nothing triggers the sensor
+ * @param message tells the operator what to do until then
+ */
+Check StartFromCleared(const Check& check, std::function<bool()> cleared,
+                       std::string_view message = "Clear the sensor first");
 
 /**
  * Only watches for trouble, until the operator answers the step's question.

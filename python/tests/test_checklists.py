@@ -35,6 +35,7 @@ from raptaboardlib import (
     pressed,
     seen,
     sensor_wiring,
+    start_from_cleared,
     through_range,
     triggered,
     triggered_and_released,
@@ -357,6 +358,31 @@ class TestChecks:
         beam.value = True
         bench.wait(0.1)
         assert bench.found[0]
+
+    def test_the_light_while_it_waits_to_be_cleared(self):
+        beam = Sensor(True)
+        step = one("watch", start_from_cleared(beam_break(beam), lambda: not beam(), "Empty it"), limit_s=1)
+        bench, light = Bench(step), step.steps[0].reading.read
+        assert (bench.at, light()) == (("waiting", "Empty it"), True)
+        beam.value = False
+        bench.wait(0.1)
+        assert (bench.at, light()) == (("waiting", "Block the beam"), False)
+        beam.value = True
+        bench.wait(0.1)
+        assert light() is True
+        # Another try, with the hand still there.
+        bench.open_again()
+        bench.wait(0.1)
+        assert (bench.at, light()) == (("waiting", "Empty it"), True)
+        bench.wait(1)
+        assert bench.found == (False, "It was never cleared")
+
+    def test_waiting_to_be_cleared_keeps_the_rest_of_the_check(self):
+        assert start_from_cleared(seen(Sensor(False)), Sensor(True)).reading is None
+        turned = moved(Sensor(0), at_least=1)
+        assert start_from_cleared(turned, Sensor(True)).reading is turned.reading
+        with pytest.raises(ChecklistError, match="needs an ask"):
+            one("watch", start_from_cleared(sensor_wiring(Sensor(True)), Sensor(True)))
 
     def test_words_of_their_own(self):
         magnet = Sensor(False)

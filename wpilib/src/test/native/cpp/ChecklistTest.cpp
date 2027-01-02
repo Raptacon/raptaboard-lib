@@ -491,6 +491,35 @@ TEST_CASE("Each try of a guard starts fresh") {
   CHECK(guard()(1_s) == "");
 }
 
+TEST_CASE("The light while it waits to be cleared") {
+  using detail::Access;
+  bool isBlocked = true;
+  auto check = StartFromCleared(
+      BeamBreak([&] { return isBlocked; }), [&] { return !isBlocked; },
+      "Empty it");
+  auto isLit = [&] { return Access::ReadLight(*Access::GetReading(check)); };
+  auto first = Access::Begin(check)();
+  CHECK(Access::Message(first({.now = 0_s})) == "Empty it");
+  CHECK(isLit());
+  isBlocked = false;
+  CHECK(Access::Message(first({.now = 1_s})) == "Block the beam");
+  CHECK_FALSE(isLit());
+  isBlocked = true;
+  CHECK(isLit());
+  // Another try, with the hand still there.
+  CHECK(Access::Message(Access::Begin(check)()({.now = 2_s})) == "Empty it");
+  CHECK(isLit());
+}
+
+TEST_CASE("Waiting to be cleared keeps the rest of the check") {
+  using detail::Access;
+  auto yes = [] { return true; };
+  CHECK_FALSE(Access::GetReading(StartFromCleared(Seen(yes), yes)));
+  auto turned = StartFromCleared(Moved([] { return 0.0; }, 1), yes);
+  CHECK(Access::IsNumber(*Access::GetReading(turned)));
+  CHECK(Access::NeedsAsk(StartFromCleared(SensorWiring(yes), yes)));
+}
+
 TEST_CASE("No change has no dropout from the start") {
   CHECK(NoChange([] { return false; })()(0_s) == "");
   CHECK(NoDropouts([] { return false; })()(0_s) ==

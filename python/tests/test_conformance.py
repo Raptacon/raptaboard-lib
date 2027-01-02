@@ -33,13 +33,14 @@ from raptaboardlib import (
     no_can_errors,
     no_flicker,
     no_increase,
-    on_for,
     pressed,
     seen,
     sensor_wiring,
+    start_from_cleared,
     through_range,
     triggered,
     triggered_and_released,
+    triggered_for,
     watch_until_done,
     within,
 )
@@ -123,7 +124,7 @@ class Robot:
         sticky = {"sticky": True} if about.pop("sticky", False) else {}
         sensor, can = self._sensor, wpilib.CANPort.CAN_S0
         for name, given in about.pop("filter", {}).items():
-            sensor = {"on_for": on_for, "debounced": debounced}[name](sensor, *given)
+            sensor = {"debounced": debounced}[name](sensor, *given)
         guards = [
             {
                 "no_flicker": lambda changes=2, within_s=1: no_flicker(
@@ -134,6 +135,7 @@ class Robot:
             }[name](*given)
             for name, given in about.pop("guards", {}).items()
         ]
+        cleared = about.pop("cleared", None)
         ((name, given),) = about.pop("check").items()
         if name == "watch_until_done":
             return watch_until_done(*guards)
@@ -143,12 +145,15 @@ class Robot:
             "through_range": lambda: through_range(sensor, *given, unit="turns"),
             "seen": lambda: seen(sensor),
             "triggered": lambda: triggered(sensor),
+            "triggered_for": lambda: triggered_for(sensor, *given),
             "triggered_and_released": lambda: triggered_and_released(sensor, **sticky),
             "beam_break": lambda: beam_break(sensor, **sticky),
             "pressed": lambda: pressed(sensor, **sticky),
             "sensor_wiring": lambda: sensor_wiring(sensor),
             "can_wiring": lambda: can_wiring(can),
         }[name]()
+        if cleared is not None:
+            check = start_from_cleared(check, lambda: self._sensor() == cleared)
         return check_while(check, *guards) if guards else check
 
     def _motor(self, about):

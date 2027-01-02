@@ -7,6 +7,7 @@ every loop:
 
 - :func:`moved`: turned or pushed far enough by hand.
 - :func:`triggered`: a sensor changed: a switch, a beam, a magnet.
+- :func:`triggered_for`: it changed, and stayed that way for a while.
 - :func:`triggered_and_released`: it changed, and then changed back.
 - :func:`beam_break` and :func:`pressed`: the same, with the words for a beam and for a switch.
 - :func:`through_range`: moved by hand from one end of its range to the other.
@@ -23,15 +24,16 @@ Example:
 
 When one of those isn't enough, build on it. Nothing here is judged unless you ask:
 
-- **Filters** clean up a signal: :func:`on_for`, :func:`debounced`.
+- :func:`debounced` is a filter: it cleans up a signal.
+- :func:`start_from_cleared` has the operator clear the sensor before a check begins.
 - **Guards** say what must not happen meanwhile: :func:`no_flicker`, :func:`no_change`, :func:`no_dropouts`,
   :func:`no_can_errors`, :func:`no_increase`.
 - :func:`check_while` is a check that also fails if a guard sees something. :func:`watch_until_done` is only guards, until the
   operator says they're done.
 
-    >>> from raptaboardlib import check_while, no_flicker, on_for, pressed
+    >>> from raptaboardlib import check_while, debounced, no_flicker, pressed
     >>> switch = lambda: False
-    >>> check = check_while(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5))
+    >>> check = check_while(pressed(debounced(switch, 0.05)), no_flicker(switch, changes=10, within_s=0.5))
 
 Each check but :func:`seen` also brings a widget to its step, showing what the
 robot reads now: a light for a beam or a switch, a number for the others (for
@@ -47,7 +49,7 @@ gets the next :class:`Look` back, and returns a :class:`Found` when it knows.
 
 from collections import deque
 from collections.abc import Callable, Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import inf
 
 from wpilib import CANPort, RobotController
@@ -304,7 +306,8 @@ def triggered(
 
     It makes no difference which way round it reads, normally open or normally
     closed: what it reads when the step opens is released, and the other is
-    triggered. So it has to be released when the step opens.
+    triggered. So it has to be released when the step opens;
+    :func:`start_from_cleared` sees to that.
 
     Args:
         signal: Reads the sensor.
@@ -316,15 +319,54 @@ def triggered(
     Example:
         >>> check = triggered(lambda: False, trigger="Move the elevator to the top")
     """
+    return triggered_for(signal, 0, title=title, on=on, off=off, trigger=trigger)
+
+
+def triggered_for(
+    signal: Callable[[], bool],
+    for_s: float,
+    *,
+    title: str = "Sensor",
+    on: str = "triggered",
+    off: str = "released",
+    trigger: str = "Trigger the sensor",
+    hold: str = "Keep it triggered",
+) -> Check:
+    """Passes once a sensor has been triggered for a while without a break. Like :func:`triggered`, it reads either way.
+
+    Args:
+        signal: Reads the sensor.
+        for_s: How long, seconds.
+        title: The title of its light.
+        on: What the light says when it's triggered.
+        off: What it says when it isn't.
+        trigger: Tells the operator to trigger it.
+        hold: To keep it that way.
+
+    Example:
+        >>> check = triggered_for(lambda: False, 0.2)
+    """
     sensor = _Trigger(signal)
 
     def watch(look: Look) -> Watching:
         sensor.start()
-        while not sensor():
+        since, longest = None, 0.0
+        while True:
+            if not sensor():
+                since = None
+            elif since is None:
+                since = look.now
+            if since is not None:
+                longest = max(longest, look.now - since)
+                # Not exactly, as times are sums of loops.
+                if longest >= for_s - 1e-6:
+                    return Found(True, f"{on} for {_amount(longest, 's')}" if for_s else on)
+            if look.last and (longest or since is not None):
+                need = f"It has to stay {on} for {_amount(for_s, 's')}"
+                return Found(False, f"{on} for {_amount(longest, 's')}", need)
             if look.last:
                 return Found(False, f"stayed {off}", f"It never read {on}")
-            look = yield trigger
-        return Found(True, on)
+            look = yield trigger if since is None else hold
 
     return CheckWithReading(watch, Reading(sensor, title, on, off))
 
@@ -439,22 +481,6 @@ Guard = Callable[[], Callable[[float], str]]
 It's called each time the step opens, and gives back a function that looks once
 a loop: it takes the time in seconds, and returns what's wrong, or nothing.
 """
-
-
-def on_for(signal: Callable[[], bool], for_s: float) -> Callable[[], bool]:
-    """A signal that's true only after it has been true for a while without a break. It's false at once.
-
-    For a sensor that reads false when it's triggered, use :func:`debounced`.
-
-    Args:
-        signal: Reads the sensor.
-        for_s: How long, seconds.
-
-    Example:
-        >>> check = pressed(on_for(lambda: False, 0.2))
-    """
-    filter = Debouncer(for_s, Debouncer.DebounceType.RISING)
-    return lambda: filter.calculate(bool(signal()))
 
 
 def debounced(signal: Callable[[], bool], for_s: float) -> Callable[[], bool]:
@@ -672,6 +698,42 @@ def check_while(check: Check, *guards: Guard) -> Check:
 
     has = check if isinstance(check, CheckWithReading) else CheckWithReading(check)
     return CheckWithReading(watch, has.reading, has.needs_ask)
+
+
+def start_from_cleared(check: Check, cleared: Callable[[], bool], message: str = "Clear the sensor first") -> Check:
+    """Has the operator clear the sensor, or whatever else is in the way, before a check begins.
+
+    :func:`triggered` and the like take what a sensor reads at first for
+    released. This makes sure that it is.
+
+    Args:
+        check: Begins once it's cleared.
+        cleared: Says whether it is: true when nothing triggers the sensor.
+        message: Tells the operator what to do until then.
+
+    Example:
+        >>> beam = lambda: False  # True while it's blocked.
+        >>> check = start_from_cleared(beam_break(beam), lambda: not beam(), "Take everything out of the feeder")
+    """
+    has = check if isinstance(check, CheckWithReading) else CheckWithReading(check)
+    waiting = True
+
+    def watch(look: Look) -> Watching:
+        nonlocal waiting
+        waiting = True
+        while not cleared():
+            if look.last:
+                return Found(False, "", "It was never cleared")
+            look = yield message
+        waiting = False
+        return (yield from check(look))
+
+    reading = has.reading
+    if reading is not None and reading.on:
+        # Until it begins, the check can't know what triggered is.
+        read = reading.read
+        reading = replace(reading, read=lambda: not cleared() if waiting else read())
+    return CheckWithReading(watch, reading, has.needs_ask)
 
 
 def watch_until_done(*guards: Guard) -> Check:

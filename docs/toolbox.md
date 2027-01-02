@@ -21,6 +21,7 @@ pit.watch("beam", "Block the feeder's beam", beam_break(feeder.blocked), ask="Do
 | Test | Passes when |
 | --- | --- |
 | `triggered(sensor)` | the sensor is triggered: a switch, a beam, a Hall effect sensor |
+| `triggered_for(sensor, 0.2)` | it's triggered for 0.2 s without a break |
 | `triggered_and_released(sensor)` | it's triggered, and then released again |
 | `beam_break(beam)`, `pressed(switch)` | the same as `triggered_and_released`, in the words of a beam or a switch |
 | `moved(position, at_least=0.5)` | it moved far enough, either way |
@@ -33,7 +34,13 @@ pit.watch("beam", "Block the feeder's beam", beam_break(feeder.blocked), ask="Do
 ### Normally open, normally closed
 
 Use either, and give the sensor as it is: `triggered(switch.get)`. What it reads when the step opens is released, and the other is triggered. So nobody
-has a switch's direction to get wrong, but the sensor does have to be released when the step opens.
+has a switch's direction to get wrong, but the sensor does have to be released when the step opens. To be sure of that, say when it's clear:
+
+```python
+start_from_cleared(beam_break(feeder.blocked), lambda: not feeder.blocked(), "Take everything out of the feeder")
+```
+
+The step then waits with that message, or "Clear the sensor first", and the check begins once it's clear.
 
 - **A stuck sensor or a cut wire** never changes, so the step doesn't pass. Give it a limit, or the operator fails it.
 - **These don't tell you that the robot's code has the direction right.** The step's question can: `ask="Does the dashboard say the arm is at the top?"`.
@@ -55,13 +62,14 @@ this, with their own words.
 | Kind | Its job | Parts |
 | --- | --- | --- |
 | **Signal** | what to read | any function of yours |
-| **Filter** | cleans up a signal | `on_for`, `debounced` |
-| **Check** | decides when it worked | `triggered`, `triggered_and_released`, `moved`, `through_range`, `within`, `seen` |
+| **Filter** | cleans up a signal | `debounced` |
+| **Check** | decides when it worked | `triggered`, `triggered_for`, `triggered_and_released`, `moved`, `through_range`, `within`, `seen` |
 | **Guard** | says what must not happen meanwhile | `no_flicker`, `no_change`, `no_dropouts`, `no_can_errors`, `no_increase` |
 
-Two parts join them:
+Three parts join them:
 
 - **`check_while(check, guard, ...)`** passes when the check does. It fails at once if a guard sees something wrong first.
+- **`start_from_cleared(check, cleared, "What to do")`** begins the check once a function of yours says it's clear.
 - **`watch_until_done(guard, ...)`** has no check. It goes on until the operator answers the step's question, with no time limit. What a guard saw is
   shown right away, and it keeps counting, so the operator can go back and find the spot. It fails at the end if any guard saw something, even if all is
   well again. Its step needs an `ask`: without one it's a mistake in the list, reported when the list is added.
@@ -73,16 +81,10 @@ The one-line tests for wiring and CAN are short for these:
 | `can_wiring(CAN_S0, CAN_S1)` | `watch_until_done(no_can_errors(CAN_S0, CAN_S1))` |
 | `sensor_wiring(switch)` | `watch_until_done(no_change(switch, "The sensor"))`, with a light that shows the sensor |
 
-### Filters
+### The filter
 
-A filter takes a signal and gives one back, so it goes anywhere a signal does.
-
-| Filter | What it does |
-| --- | --- |
-| `on_for(signal, 0.2)` | true only after 0.2 s of true without a break; false at once |
-| `debounced(signal, 0.05)` | changes only once the signal has kept its new value for 0.05 s, both ways |
-
-Both are WPILib's `Debouncer`. For a sensor that reads false when it's triggered, use `debounced`.
+`debounced(signal, 0.05)` changes only once the signal has kept its new value for 0.05 s, both ways. It's WPILib's `Debouncer`. It takes a signal and gives
+one back, so it goes anywhere a signal does.
 
 ### Guards
 

@@ -27,8 +27,8 @@ static Check CheckAlone(const json& about, const double& sensor) {
   if (auto filters = about.lookup("filter")) {
     const auto& [filter, seconds] = *filters->get_object().begin();
     wpi::units::second_t time{seconds.at(0).get_number()};
-    REQUIRE((filter == "on_for" || filter == "debounced"));
-    isOn = filter == "on_for" ? OnFor(isOn, time) : Debounced(isOn, time);
+    REQUIRE(filter == "debounced");
+    isOn = Debounced(isOn, time);
   }
   StickyOptions options{.sticky = detail::IsTrue(about, "sticky")};
   if (name == "within") {
@@ -40,6 +40,8 @@ static Check CheckAlone(const json& about, const double& sensor) {
     return Seen(isOn);
   } else if (name == "triggered") {
     return Triggered(isOn);
+  } else if (name == "triggered_for") {
+    return TriggeredFor(isOn, wpi::units::second_t{given.at(0).get_number()});
   } else if (name == "triggered_and_released") {
     return TriggeredAndReleased(isOn, {.sticky = options.sticky});
   } else if (name == "beam_break") {
@@ -87,6 +89,11 @@ static Check MakeCheck(const json& about, const double& sensor) {
     return WatchUntilDone(guards);
   }
   auto check = CheckAlone(about, sensor);
+  if (auto cleared = about.lookup("cleared")) {
+    check = StartFromCleared(check, [&sensor, value = cleared->get_bool()] {
+      return (sensor != 0) == value;
+    });
+  }
   return guards.empty() ? check : CheckWhile(check, guards);
 }
 
@@ -135,7 +142,7 @@ class Player : public MotorTables {
       INFO("this runner doesn't know " << name);
       REQUIRE(std::set<std::string>{"command", "check", "sticky", "ask",
                                     "limit", "toggle", "idle", "filter",
-                                    "guards"}
+                                    "guards", "cleared"}
                   .contains(name));
     }
     if (isPage) {

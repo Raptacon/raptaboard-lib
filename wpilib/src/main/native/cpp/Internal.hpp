@@ -293,6 +293,10 @@ struct Access {
     return reading.m_number();
   }
   static bool ReadLight(const Reading& reading) { return reading.m_light(); }
+  static Reading WithLight(Reading reading, std::function<bool()> read) {
+    reading.m_light = std::move(read);
+    return reading;
+  }
   /// The number with its unit, or nothing for a light.
   static std::string Amount(const Reading& reading);
   /// Shows it on its step.
