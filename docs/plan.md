@@ -71,8 +71,7 @@ docs/          the documentation site (book.toml)
 
 ## raptaboard and library versions
 
-Only the newest release of each counts, as with WPILib: a new one drops those before it. A new raptaboard either works with the library that's out, or comes out
-together with a new library (raptaboard's `docs/checklists.md`, "The format's version"). If the two don't fit, raptaboard says which one to update.
+Still a preview: use the newest raptaboard and library together. If the two don't fit, raptaboard says which one to update.
 
 The library says its name and version on NetworkTables (`/raptaboard/Library`), for raptaboard's problem reports.
 
