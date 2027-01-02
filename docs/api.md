@@ -1,8 +1,6 @@
 # The API
 
-Status: **Python is written**, from preview 0.1.0a2. Its example below runs in
-CI. **Java is written too**, from preview 0.1.0a3, and CI compiles its example. **So is C++**,
-from preview 0.1.0a4.
+The same API in Python, Java and C++. CI runs Python's example below, and compiles Java's and C++'s.
 
 ## The idea
 

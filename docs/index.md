@@ -3,8 +3,7 @@
 Robot code library for [raptaboard](https://tuffinmuffin.github.io/raptaboard/), an FRC driver dashboard.
 From Python, Java or C++, a robot can send raptaboard pages, checklists, menus and messages.
 
-**Status: early preview.** Python works and is on [PyPI](https://pypi.org/project/raptaboardlib/), but some names will change before 0.1.0.
-Java is on Maven Central from 0.1.0a3, and C++ from 0.1.0a4.
+**Status: the first release,** for Python, Java and C++. It's tested in the simulator, and not on a robot yet: try a motor step with the robot on blocks first.
 
 - [Install it](https://tuffinmuffin.github.io/raptaboard/guide/robot-library.html#install-it) and
   [write a first checklist](https://tuffinmuffin.github.io/raptaboard/guide/writing-checklists.html) in Python, in raptaboard's book.
