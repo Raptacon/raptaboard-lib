@@ -53,8 +53,8 @@ docs/          the documentation site (book.toml)
 | Java, C++ | pastes the vendordep's URL in WPILib VS Code (Manage Vendor Libraries) | a vendordep JSON file, and the builds on Maven Central |
 
 - **Maven Central** keeps releases for good and needs no server of ours; DogLog ships its 2027 Java library there. It needs
-  a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). *To prove first:* that it takes our C++
-  builds. If not, a Maven repository on GitHub Pages.
+  a signing key and proof that we own the `io.github.raptacon` name (claimed 2027-01-01). It takes our C++
+  builds too, since 0.1.0a4.
   - **Java and C++ go in one upload,** so a version never has only one of them. 0.1.0a3 had only Java.
   - **To try it without publishing:** run the Release workflow by hand, on `main`. Maven Central checks the files, C++ too, and they're taken back. It refuses a version that's
     already published, so set the next one first.

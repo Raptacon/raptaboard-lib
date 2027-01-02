@@ -11,7 +11,7 @@ For RobotPy 2027. In your robot project's `pyproject.toml`:
 
 ```toml
 [tool.robotpy]
-requires = ["raptaboardlib[commands]==0.1.0a4"]
+requires = ["raptaboardlib[commands]==0.1.0a5"]
 ```
 
 Then run `python -m robotpy sync` while you're online, and deploy as usual. `[commands]` adds commands2, for steps and buttons that

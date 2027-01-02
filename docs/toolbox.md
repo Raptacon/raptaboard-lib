@@ -99,6 +99,14 @@ one back, so it goes anywhere a signal does.
 | `no_can_errors(CAN_S0, ...)` | new packet errors (sent or received), or the bus shutting itself off, on any of these buses |
 | `no_increase("CANivore errors", count)` | a count of yours that goes up, such as the errors of a bus that WPILib doesn't know |
 
+Three of them watch a signal. Which one depends on what the signal should do during the step:
+
+| During the step | Guard | One change fails it |
+| --- | --- | --- |
+| someone triggers the sensor, and it shouldn't chatter | `no_flicker` | no, only too many too fast |
+| it should stay true the whole time, as a device's connection does | `no_dropouts` | yes, and so does being false at first |
+| nobody touches it, so it should stay as it is, whichever way it reads | `no_change` | yes |
+
 Guards compare with the moment the step opened, so old errors don't count. A count that goes down and up again counts from the lower number.
 
 ## Cookbook
