@@ -1,14 +1,12 @@
 # The test toolbox
 
-Status: **proposed, 2027-01-01, for review.** `beam_break`, `pressed`, `moved`, `within` and `seen` exist today. The rest isn't written yet.
-
-Parts for building robot tests: is the sensor working, is a wire loose, is every CAN device there. Most tests are one line. When one line isn't
+Parts for building robot tests: is the sensor working, is a wire loose, does the arm reach both ends. Most tests are one line. When one line isn't
 enough, the same test can be built from its parts and changed.
 
 - **Nothing is judged unless you ask.** A beam break test looks for a beam that breaks and clears. If it should also fail on a flickering signal, you say so,
   with your numbers.
 - **Each part does one thing,** and every part joins the others the same way.
-- **A failure says which part failed,** and what it saw: `CAN_S1: 3 new errors`.
+- **A failure says which part failed,** and what it saw: `CAN_S1: error count up 24`.
 
 The examples are in Python. [All three languages](#in-all-three-languages) are further down.
 
@@ -28,12 +26,11 @@ pit.watch("beam", "Block the feeder's beam", beam_break(feeder.blocked), ask="Do
 | `through_range(angle, 0, 90)` | it has been to both ends of its range, in either order |
 | `within(speed, 3000, tolerance=50)` | it stays close to a target for `for_s`, 0.5 s unless you say otherwise |
 | `seen(condition)` | a function of yours is true |
-| `can_devices(devices, buses=[...])` | every device answers, and the buses have no new errors meanwhile |
-| `can_wiring(CAN_S0, CAN_S1)` | nothing went wrong on the buses while someone moved the wires |
-| `steady_wiring(closed)` | a signal that should stay on did, while someone moved its wires |
+| `can_wiring(CAN_S0, CAN_S1)` | the buses had no new errors while someone moved the wires |
+| `sensor_wiring(closed)` | a sensor that should stay on did, while someone moved its wires |
 
 `beam_break` and `pressed` still fail when the sensor is on from the start, as a broken sensor or wire can look like that.
-They no longer look for flickering, or wait half a second after the sensor goes off.
+How steady the signal is, they leave to you.
 
 ## What they're made of
 
@@ -41,24 +38,22 @@ They no longer look for flickering, or wait half a second after the sensor goes 
 | --- | --- | --- |
 | **Signal** | what to read | any function of yours |
 | **Filter** | cleans up a signal | `on_for`, `debounced` |
-| **Check** | decides when it worked | `beam_break`, `pressed`, `moved`, `through_range`, `within`, `seen`, `all_answer` |
+| **Check** | decides when it worked | `beam_break`, `pressed`, `moved`, `through_range`, `within`, `seen` |
 | **Guard** | says what must not happen meanwhile | `no_flicker`, `no_dropouts`, `no_can_errors`, `no_increase` |
 
 Two parts join them:
 
-- **`guarded(check, guard, ...)`** passes when the check does. It fails at once if a guard sees something wrong first.
-- **`until_done(guard, ...)`** has no check. It goes on until the operator answers the step's question, with no time limit. What a guard saw is shown
-  right away, and it keeps counting, so the operator can go back and find the spot. It fails at the end if any guard saw something, even if all is well again.
-  Its step needs an `ask`: without one it's a mistake in the list, reported when the list is added.
+- **`check_while(check, guard, ...)`** passes when the check does. It fails at once if a guard sees something wrong first.
+- **`watch_until_done(guard, ...)`** has no check. It goes on until the operator answers the step's question, with no time limit. What a guard saw is
+  shown right away, and it keeps counting, so the operator can go back and find the spot. It fails at the end if any guard saw something, even if all is
+  well again. Its step needs an `ask`: without one it's a mistake in the list, reported when the list is added.
 
 The one-line tests for wiring and CAN are short for these:
 
 | One line | The same, from parts |
 | --- | --- |
-| `can_wiring(CAN_S0, CAN_S1)` | `until_done(no_can_errors(CAN_S0, CAN_S1))` |
-| `can_wiring(CAN_S0, devices=devices)` | `until_done(no_can_errors(CAN_S0), no_dropouts(devices))` |
-| `can_devices(devices, buses=[CAN_S0])` | `guarded(all_answer(devices, for_s=1), no_can_errors(CAN_S0))` |
-| `steady_wiring(closed)` | `until_done(no_dropouts({"Signal": closed}))` |
+| `can_wiring(CAN_S0, CAN_S1)` | `watch_until_done(no_can_errors(CAN_S0, CAN_S1))` |
+| `sensor_wiring(closed)` | `watch_until_done(no_dropouts(closed, "The sensor"))`, with a light that shows the sensor |
 
 ### Filters
 
@@ -69,14 +64,16 @@ A filter takes a signal and gives one back, so it goes anywhere a signal does.
 | `on_for(signal, 0.2)` | on only after 0.2 s of on without a break; off at once |
 | `debounced(signal, 0.05)` | changes only once the signal has kept its new value for 0.05 s, both ways |
 
+Both are WPILib's `Debouncer`. A switch that's stuck on still reads as on from the start.
+
 ### Guards
 
 | Guard | Fails on |
 | --- | --- |
 | `no_flicker(signal, changes=6, within_s=1)` | that many changes in that time. Both numbers are yours to give |
-| `no_dropouts({"Feeder": connected, ...})` | a signal that goes off: how often, and for how long at most |
-| `no_can_errors(CAN_S0, ...)` | new packet errors (sent or received), or the bus shutting itself off, on any of SystemCore's own buses |
-| `no_increase("CANivore errors", count)` | a count of yours that goes up |
+| `no_dropouts(signal, "The feeder")` | a signal that goes off: how often, and for how long at most |
+| `no_can_errors(CAN_S0, ...)` | new packet errors (sent or received), or the bus shutting itself off, on any of these buses |
+| `no_increase("CANivore errors", count)` | a count of yours that goes up, such as the errors of a bus that WPILib doesn't know |
 
 Guards compare with the moment the step opened, so old errors don't count. A count that goes down and up again counts from the lower number.
 
@@ -92,7 +89,7 @@ beam_break(beam)
 
 ```python
 pressed(on_for(switch, 0.2))
-guarded(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5))
+check_while(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5))
 ```
 
 The guard reads the switch itself, as the filter would hide the flickering.
@@ -113,45 +110,44 @@ pit.watch("arm", "Move the arm all the way up, then down", through_range(arm.ang
 The position is any function: a quadrature encoder on the robot's inputs, or the one in a motor controller. Give ends a little inside the real ones.
 An encoder that counts from where it was switched on has to be zeroed first. If it isn't, `moved(position, at_least=80)` looks only at how far it went.
 
-**CAN wiring.** Someone moves the wires, one section at a time. Packet errors come from the bus itself. Disconnects and time-outs belong to a device,
-so list the devices to see those too, by name, which shows where to look:
+**CAN wiring.** Someone moves the wires, one section at a time. Any new error on any of the buses fails it, and the message names the bus:
 
 ```python
-devices = {"Left shooter (11)": left.is_connected, "Feeder (14)": feeder.is_connected}
-
-pit.watch("wires", "Move the CAN wires, one section at a time", can_wiring(CAN_S0, CAN_S1, devices=devices), ask="Moved them all?")
+pit.watch("wires", "Move the CAN wires, one section at a time", can_wiring(CAN_S0, CAN_S1), ask="Moved them all?")
 ```
 
-**CAN devices.** Nobody touches anything, and the robot goes on by itself. It needs a limit, as a missing device never answers:
+It goes by the counts WPILib has for each bus: errors in receiving and sending, and how often the bus shut itself off. How busy a bus is isn't an error.
+
+**One CAN device's wires.** If its vendor's library can say whether it's answering now, that's a signal like any other:
 
 ```python
-pit.watch("devices", "Looking for the CAN devices", can_devices(devices, buses=[CAN_S0, CAN_S1]), limit_s=5)
+watch_until_done(no_can_errors(CAN_S0), no_dropouts(feeder.is_connected, "The feeder"))
 ```
-
-Every device has to answer for 1 second without a break (`for_s`). Passing on the first answer would hardly look at the bus.
 
 **A normally closed switch's wires.** Nobody has to hold it: it reads on until it's pressed, so any change is the wire.
 
 ```python
-pit.watch("limit-wires", "Move the limit switch's wires", steady_wiring(limit_closed), ask="Moved them all?")
+pit.watch("limit-wires", "Move the limit switch's wires", sensor_wiring(limit_closed), ask="Moved them all?")
 ```
 
 **A normally open switch's wires.** There's no good test for these: a broken wire reads the same as a switch nobody presses. Test it with `pressed`, or
 wire it normally closed.
 
-**A bus that isn't SystemCore's,** such as a CANivore. Give a function that reads its error count from the vendor's library:
+**A bus that WPILib doesn't know,** such as a CANivore. Give a function that reads its error count from the vendor's library:
 
 ```python
-until_done(no_can_errors(CAN_S0), no_increase("CANivore errors", canivore_errors))
+watch_until_done(no_can_errors(CAN_S0), no_increase("CANivore errors", canivore_errors))
 ```
 
 ## What these can't see
 
-- **Very short dropouts.** The robot looks once per loop, about every 20 ms. A wire that's loose for less can be missed, but a bus's error counts may still show it.
+- **Very short dropouts.** The robot looks once per loop, about every 20 ms. A wire that's loose for less can be missed.
+- **Every single CAN error.** A bus's error count goes up with errors and down again with each message that goes well, so one error among much traffic
+  can come and go between two looks. The count isn't a number of messages either: one failed message can add 8.
 - **A device's old answer.** Some vendor functions give the last value they received, even with the device unplugged. Use one that says whether the device is
   answering *now*, with a short time-out: a loose wire only shows once the device's data is late.
-- **Which wire it is.** An error count belongs to the whole bus.
-- *To try first:* how SystemCore's error counts behave with a loose wire. Until someone has pulled one on a real SystemCore, the CAN parts are marked as untested.
+- **Which wire or device it is.** An error count belongs to the whole bus.
+- *Not tried on a robot yet:* how SystemCore's error counts behave with a loose wire. Pull one on purpose before you trust a pass.
 
 ## Parts of your own
 
@@ -167,7 +163,7 @@ def enough_battery(least):
         return look
     return begin
 
-guarded(within(shooter.speed, 3000, tolerance=50), enough_battery(10))
+check_while(within(shooter.speed, 3000, tolerance=50), enough_battery(10))
 ```
 
 ## In all three languages
@@ -175,32 +171,29 @@ guarded(within(shooter.speed, 3000, tolerance=50), enough_battery(10))
 Names follow each language, as everywhere in [the API](api.md).
 
 ```python
-pit.watch("switch", "Press the switch", guarded(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5)))
-pit.watch("wires", "Move the CAN wires", can_wiring(CAN_S0, CAN_S1, devices={"Feeder (14)": feeder.is_connected}), ask="Moved them all?")
-pit.watch("devices", "Looking for devices", can_devices({"Feeder (14)": feeder.is_connected}, buses=[CAN_S0]), limit_s=5)
+pit.watch("switch", "Press the switch", check_while(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5)))
+pit.watch("wires", "Move the CAN wires", can_wiring(CANPort.CAN_S0, CANPort.CAN_S1), ask="Moved them all?")
+pit.watch("arm", "Move the arm up and down", through_range(arm.angle, 5, 85, unit="°"))
 ```
 
 ```java
-pit.watch("switch", "Press the switch", guarded(pressed(onFor(limit::get, 0.2)), noFlicker(limit::get, 10, 0.5)));
-pit.watch("wires", "Move the CAN wires", canWiring(CAN_S0, CAN_S1).device("Feeder (14)", feeder::isConnected)).ask("Moved them all?");
-pit.watch("devices", "Looking for devices", canDevices(CAN_S0).device("Feeder (14)", feeder::isConnected)).limit(5);
+pit.watch("switch", "Press the switch", checkWhile(pressed(onFor(limit::get, 0.2)), noFlicker(limit::get, 10, 0.5)));
+pit.watch("wires", "Move the CAN wires", canWiring(CANPort.CAN_S0, CANPort.CAN_S1)).ask("Moved them all?");
+pit.watch("arm", "Move the arm up and down", throughRange(arm::getAngle, 5, 85).unit("°"));
 ```
 
 ```cpp
-pit.Watch("switch", "Press the switch", Guarded(Pressed(OnFor(pressed, 200_ms)), {NoFlicker(pressed, 10, 500_ms)}));
-pit.Watch("wires", "Move the CAN wires", CanWiring({CAN_S0, CAN_S1}, {{"Feeder (14)", feederConnected}}), {.ask = "Moved them all?"});
-pit.Watch("devices", "Looking for devices", CanDevices({{"Feeder (14)", feederConnected}}, {CAN_S0}), {.limit = 5_s});
+pit.Watch("switch", "Press the switch", CheckWhile(Pressed(OnFor(limit, 200_ms)), {NoFlicker(limit, 10, 500_ms)}));
+pit.Watch("wires", "Move the CAN wires", CanWiring({wpi::CANPort::CAN_S0, wpi::CANPort::CAN_S1}), {.ask = "Moved them all?"});
+pit.Watch("arm", "Move the arm up and down", ThroughRange([&] { return arm.GetAngle(); }, 5, 85, {.unit = "°"}));
 ```
 
-## To settle in review
+Times are seconds in Python, seconds or a WPILib `Time` in Java, and WPILib's units in C++.
 
-1. **The names,** above all `guarded`, `until_done` and `steady_wiring`.
+## Later
 
-Settled, 2027-01-01:
-
-- **CAN errors** are packet errors, disconnects and time-outs. The first come from the bus, the others from the devices listed. A bus that's only busy isn't an error.
-- **A wiring test keeps counting** after the first error, and shows it as it happens. It still fails at the end, and needs another try.
-- **One-line tests** are for beams, limits, CAN and positions. `through_range` was added for the last.
+- **A list of CAN devices:** go through each one, and check that it answers and has no errors of its own. It needs something from each vendor's library,
+  so it's for a later version.
 
 What other teams do, and where this comes from: 6328 and others
 [alert on CAN errors](https://github.com/Mechanical-Advantage/RobotCode2025Public/blob/main/src/main/java/org/littletonrobotics/frc2025/Robot.java) during a match; CTRE says to
