@@ -1,0 +1,134 @@
+# Early warning, each Monday: does this library still work with what WPILib, RobotPy and raptaboard have made since? It tests
+# main as it is, and changes and publishes nothing. GitHub emails whoever last changed the schedule when it fails.
+#
+# WPILib's development build and raptaboard's main can break for a while, so a failure there is something to look at, and
+# often not a mistake here. GitHub stops schedules after 60 days without a commit: Actions > Weekly starts it again.
+name: Weekly
+
+on:
+  schedule:
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+  # A change to this file tries it.
+  pull_request:
+    paths: [".github/workflows/weekly.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Java and C++, with the newest WPILib instead of the one in gradle.properties. No cache: it's for another version.
+  wpilib:
+    name: WPILib (newest ${{ matrix.kind }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: wpilib/systemcore-cross-debian:trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [release, development]
+    defaults:
+      run:
+        shell: bash
+        working-directory: wpilib
+    env:
+      GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-home
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find the newest version
+        run: |
+          version=$(curl -sSf "https://frcmaven.wpi.edu/artifactory/${{ matrix.kind }}/org/wpilib/wpilib-versions/maven-metadata.xml" |
+            sed -n 's:.*<latest>\(.*\)</latest>.*:\1:p')
+          test -n "$version"
+          echo "WPILib $version, and $(grep ^wpilibVersion= gradle.properties) otherwise" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "WPILIB_VERSION=$version" >> "$GITHUB_ENV"
+      # Any value of releaseMode means released builds, so it has to go.
+      - name: Use the daily builds
+        if: matrix.kind == 'development'
+        run: sed -i '/^releaseMode=/d' gradle.properties
+      - name: Build and test
+        run: ./gradlew build publish -Ponlylinuxx86-64 -PwpilibVersion="$WPILIB_VERSION" --no-daemon --console=plain
+      # GradleRIO, which robot projects need, only comes with a release.
+      - name: Build and test the example robots
+        if: matrix.kind == 'release'
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          for robot in ../examples/*/*/build.gradle; do
+            sed -i -E "s/(org\.wpilib\.GradleRIO\" version )\"[^\"]+\"/\1\"$WPILIB_VERSION\"/" "$robot"
+            grep -F "GradleRIO\" version \"$WPILIB_VERSION\"" "$robot"
+          done
+          for robot in ../examples/java/*/; do
+            (cd "$robot" && ./gradlew build --no-daemon --console=plain)
+          done
+          for robot in ../examples/cpp/*/; do
+            (cd "$robot" && ./gradlew runWpilibUserProgramCatch2TestLinuxx86-64ReleaseGoogleTestExe --no-daemon --console=plain) |
+              tee robot.log
+            grep "1 passed" robot.log  # WPILib's test main also passes with none
+          done
+
+  # Its newest build, which GitHub keeps for two weeks. After two quiet weeks there's none, and its newest release does.
+  raptaboard:
+    name: get raptaboard's main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: tuffinmuffin/raptaboard
+    steps:
+      - name: Download
+        run: |
+          run=$(gh run list --workflow release.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if gh run download "$run" --name raptaboard-linux --dir download; then
+            echo "raptaboard's main: $(gh run view "$run" --json headSha,displayTitle --jq '.headSha[:7] + " " + .displayTitle')" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::raptaboard's main has no build from the last two weeks, so this uses its newest release."
+            gh release download --pattern '*linux-x64.tar.gz' --dir download
+          fi
+          mkdir raptaboard
+          tar -xzf "$(find download -name '*linux-x64.tar.gz' | head -n 1)" -C raptaboard --strip-components 1
+          raptaboard/raptaboard-cli --version | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: raptaboard-cli
+          path: raptaboard/raptaboard-cli
+          retention-days: 1
+
+  python:
+    name: RobotPy (newest), with raptaboard's main
+    needs: raptaboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: python:3.15-trixie
+    defaults:
+      run:
+        shell: bash
+        working-directory: python
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install
+        run: |
+          pip install --pre -e ".[commands]" --group dev
+          pip list | grep -iE "^(robotpy|wpilib|pyntcore) " | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test
+        run: python -m pytest
+      - name: Test the example robots
+        run: |
+          for robot in ../examples/python/*/; do
+            (cd "$robot" && python -m robotpy test)
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          name: raptaboard-cli
+          path: /tmp/raptaboard
+      - name: Play a session with the showcase robot
+        run: |
+          chmod +x /tmp/raptaboard/raptaboard-cli
+          cd ../examples/python/showcase
+          python ../../../scripts/play_showcase.py --check /tmp/raptaboard/raptaboard-cli -- python -m robotpy sim --nogui --ws-server

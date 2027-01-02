@@ -141,6 +141,12 @@ def until(what: str, condition) -> None:
     print(f"ok: {what}", flush=True)
 
 
+def check_command(cli: str) -> list[str]:
+    """What raptaboard's check is called: `check`, or `checkout check` up to 0.8.1."""
+    new = subprocess.run([cli, "check", "--help"], capture_output=True)
+    return [cli, "check"] if new.returncode == 0 else [cli, "checkout", "check"]
+
+
 def play(robot: Simulator, board: Dashboard, check: list[str]) -> None:
     def page(phase):
         return lambda: board.json("PageControls").get("phase") == phase
@@ -234,10 +240,10 @@ def wait_until_free(port: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=5810, help="the robot's NetworkTables port")
-    parser.add_argument("--check", metavar="RAPTABOARD_CLI", help="also run its checkout check on the robot")
+    parser.add_argument("--check", metavar="RAPTABOARD_CLI", help="also have it look the robot over")
     parser.add_argument("command", nargs="+", help="starts the robot, after --")
     args = parser.parse_args()
-    check = [args.check, "checkout", "check", "--address", "127.0.0.1", "--port", str(args.port)] if args.check else []
+    check = [*check_command(args.check), "--address", "127.0.0.1", "--port", str(args.port)] if args.check else []
     for port in (args.port, WEBSOCKET[1]):
         wait_until_free(port)
     with tempfile.TemporaryFile("w+", errors="replace") as log:

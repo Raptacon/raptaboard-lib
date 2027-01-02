@@ -96,7 +96,7 @@ Later: a raptaboard command that goes through a whole checklist by itself, to te
 | --- | --- |
 | Pull request | formatting, tests 1 to 5, the examples and the C++ builds for SystemCore and Linux arm64, on Linux, in the containers WPILib vendor libraries use (`wpilib/systemcore-cross-debian`, `wpilib/aarch64-cross-debian`); and the documentation |
 | `main` | the same, then the documentation goes to GitHub Pages |
-| Weekly | against WPILib's development build, and raptaboard's `main`, for early warning |
+| Weekly | `weekly.yml`: Java and C++ with the newest WPILib release and its development build; Python with the newest RobotPy and raptaboard's `main`. For early warning |
 | Tag | build and test C++ on Windows and macOS runners (the only jobs that aren't on Linux); then publish PyPI, Maven and the vendordep, then install each the way a team would and build its starter, on Linux |
 
 **Coverage:** each pull request gets a comment with how many lines and branches each language's tests run, compared with `main`, and a full report
