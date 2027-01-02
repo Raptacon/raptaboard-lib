@@ -23,11 +23,22 @@ from raptaboardlib import (
     Page,
     Raptaboard,
     beam_break,
+    can_wiring,
+    check_while,
+    checks,
     controller_button,
+    debounced,
     label,
     moved,
+    no_can_errors,
+    no_flicker,
+    no_increase,
+    on_for,
     pressed,
     seen,
+    sensor_wiring,
+    through_range,
+    watch_until_done,
     within,
 )
 
@@ -45,6 +56,7 @@ AT_FIRST = {
     "button": False,
     "plugged_in": True,
     "sensor": 0,
+    "can": [0, 0, 0],
     "open": True,
     "dashboard": True,
     "answered": False,
@@ -107,14 +119,33 @@ class Robot:
 
     def _check(self, about):
         sticky = {"sticky": True} if about.pop("sticky", False) else {}
+        sensor, can = self._sensor, wpilib.CANPort.CAN_S0
+        for name, given in about.pop("filter", {}).items():
+            sensor = {"on_for": on_for, "debounced": debounced}[name](sensor, *given)
+        guards = [
+            {
+                "no_flicker": lambda changes=2, within_s=1: no_flicker(
+                    self._sensor, changes=changes, within_s=within_s
+                ),
+                "no_increase": lambda: no_increase("Errors", self._sensor),
+                "no_can_errors": lambda: no_can_errors(can),
+            }[name](*given)
+            for name, given in about.pop("guards", {}).items()
+        ]
         ((name, given),) = about.pop("check").items()
-        return {
-            "within": lambda: within(self._sensor, given[0], tolerance=given[1], unit="rpm"),
-            "moved": lambda: moved(self._sensor, at_least=given[0], unit="turns"),
-            "seen": lambda: seen(self._sensor),
-            "beam_break": lambda: beam_break(self._sensor, **sticky),
-            "pressed": lambda: pressed(self._sensor, **sticky),
+        if name == "watch_until_done":
+            return watch_until_done(*guards)
+        check = {
+            "within": lambda: within(sensor, given[0], tolerance=given[1], unit="rpm"),
+            "moved": lambda: moved(sensor, at_least=given[0], unit="turns"),
+            "through_range": lambda: through_range(sensor, *given, unit="turns"),
+            "seen": lambda: seen(sensor),
+            "beam_break": lambda: beam_break(sensor, **sticky),
+            "pressed": lambda: pressed(sensor, **sticky),
+            "sensor_wiring": lambda: sensor_wiring(sensor),
+            "can_wiring": lambda: can_wiring(can),
         }[name]()
+        return check_while(check, *guards) if guards else check
 
     def _motor(self, about):
         """What a step and a page have in common."""
@@ -223,8 +254,9 @@ def simulation(nt):
 
 
 @pytest.mark.parametrize(("case", "kind"), list(cases()))
-def test_timeline(simulation, case, kind):
+def test_timeline(simulation, monkeypatch, case, kind):
     robot = Robot(simulation, kind, case[kind])
+    monkeypatch.setattr(checks, "_can_status", lambda bus: robot.inputs["can"])
     timeline = case["timeline"]
     ends = [entry["at"] for entry in timeline[1:]] + [timeline[-1]["at"] + LAST_S]
     for entry, end in zip(timeline, ends, strict=True):

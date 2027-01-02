@@ -1,14 +1,17 @@
 """
-Checks: how the robot decides that a ``watch`` step worked.
+Checks: how the robot decides that a ``watch`` step worked, and the parts to build your own from.
 
-Pick one of these and give it to :meth:`Checklist.watch`. Each takes a
+Most steps need one of these. Give it to :meth:`Checklist.watch`. Each takes a
 function that reads the sensor, not its value now, so it can look again
 every loop:
 
 - :func:`moved`: turned or pushed far enough by hand.
 - :func:`beam_break`: a beam was blocked, and then clear again.
 - :func:`pressed`: a limit switch was pressed, and then let go.
+- :func:`through_range`: moved by hand from one end of its range to the other.
 - :func:`within`: a reading stayed close to a target.
+- :func:`can_wiring`: no errors on the CAN buses while someone moves the wires.
+- :func:`sensor_wiring`: a sensor that should stay on did, while someone moves its wires.
 - :func:`seen`: anything else, as a function that is true or false.
 
 Example:
@@ -17,9 +20,21 @@ Example:
     >>> feeder.watch("turn", "Turn the roller by hand", moved(lambda: 0.0, at_least=0.5, unit="turns"))
     >>> feeder.watch("beam", "Block the beam", beam_break(lambda: False), ask="Does it show broken?")
 
+When one of those isn't enough, build on it. Nothing here is judged unless you ask:
+
+- **Filters** clean up a signal: :func:`on_for`, :func:`debounced`.
+- **Guards** say what must not happen meanwhile: :func:`no_flicker`, :func:`no_dropouts`, :func:`no_can_errors`,
+  :func:`no_increase`.
+- :func:`check_while` is a check that also fails if a guard sees something. :func:`watch_until_done` is only guards, until the
+  operator says they're done.
+
+    >>> from raptaboardlib import check_while, no_flicker, on_for, pressed
+    >>> switch = lambda: False
+    >>> check = check_while(pressed(on_for(switch, 0.2)), no_flicker(switch, changes=10, within_s=0.5))
+
 Each check but :func:`seen` also brings a widget to its step, showing what the
 robot reads now: a light for a beam or a switch, a number for the others (for
-:func:`moved`, how far it has moved since the step began). Once one of these
+:func:`moved`, how far it has moved since the step began). A test of wiring has none of its own, or its sensor's light. Once one of these
 passes, the step waits for the operator to tap Next, so they see that it did;
 :func:`seen` goes on by itself. ``acknowledge`` changes that for one step.
 
@@ -32,12 +47,10 @@ gets the next :class:`Look` back, and returns a :class:`Found` when it knows.
 from collections import deque
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
+from math import inf
 
-FLICKER_CHANGES = 6
-"""This many changes within a second is a flickering signal, not a hand."""
-
-STEADY_S = 0.5
-"""How long a beam or a switch must stay off again before its check ends, seconds. A loose wire doesn't."""
+from wpilib import CANPort, RobotController
+from wpimath import Debouncer
 
 
 @dataclass(frozen=True)
@@ -120,11 +133,13 @@ class CheckWithReading:
 
     Attributes:
         check: The check itself.
-        reading: What it reads.
+        reading: What it reads. None shows nothing.
+        needs_ask: It goes on until the operator answers, so its step has to have a question.
     """
 
     check: Check
-    reading: Reading
+    reading: Reading | None = None
+    needs_ask: bool = False
 
     def __call__(self, look: Look) -> Watching:
         return self.check(look)
@@ -165,6 +180,50 @@ def moved(position: Callable[[], float], *, at_least: float, unit: str = "") -> 
         return Found(True, f"moved {_amount(distance, unit)}")
 
     return CheckWithReading(watch, Reading(so_far, "Moved", unit=unit))
+
+
+def through_range(position: Callable[[], float], low: float, high: float, *, unit: str = "") -> Check:
+    """Passes once a position has been to both ends of its range, in either order.
+
+    For an arm or elevator moved by hand. The step says how far it got so far,
+    so one that sticks shows, and so does a sensor that counts the wrong way.
+    An encoder that counts from where it was switched on has to be zeroed
+    first; :func:`moved` doesn't need that.
+
+    Args:
+        position: Reads the position, from any encoder.
+        low: The low end. A little inside the real one.
+        high: The high end.
+        unit: The units' name, for the message and the log.
+
+    Raises:
+        ValueError: If low isn't below high.
+
+    Example:
+        >>> check = through_range(lambda: 0.0, 5, 85, unit="deg")
+    """
+    if not low < high:
+        raise ValueError(f"through_range goes from low to high, not from {low:g} to {high:g}.")
+
+    def watch(look: Look) -> Watching:
+        lowest, highest = inf, -inf
+        while True:
+            # A reading that isn't a number (nan) is neither.
+            reading = position()
+            if reading < lowest:
+                lowest = reading
+            if reading > highest:
+                highest = reading
+            seen = "no reading" if lowest > highest else f"{_amount(lowest, unit)} to {_amount(highest, unit)}"
+            left = [_amount(low, unit)] if lowest > low else []
+            left += [_amount(high, unit)] if highest < high else []
+            if not left:
+                return Found(True, seen)
+            if look.last:
+                return Found(False, seen, f"It has to reach {' and '.join(left)}")
+            look = yield f"Move it to {' and '.join(left)}. So far: {seen}"
+
+    return CheckWithReading(watch, Reading(position, "Now", unit=unit))
 
 
 def within(value: Callable[[], float], target: float, *, tolerance: float, for_s: float = 0.5, unit: str = "") -> Check:
@@ -218,56 +277,31 @@ def seen(condition: Callable[[], bool], message: str = "", *, measured: Callable
     return watch
 
 
-class _Signal:
-    """A yes or no sensor, read once a loop, that notices when it flickers."""
-
-    def __init__(self, read: Callable[[], bool], now: float) -> None:
-        self._read = read
-        self._changes: deque[float] = deque(maxlen=FLICKER_CHANGES)
-        self.on = bool(read())
-        self.since = now
-
-    def look(self, now: float) -> bool:
-        """Read it. Returns whether it's flickering."""
-        on = bool(self._read())
-        if on != self.on:
-            self.on, self.since = on, now
-            self._changes.append(now)
-        return len(self._changes) == FLICKER_CHANGES and self._changes[-1] - self._changes[0] <= 1.0
-
-
 def _on_then_off(
     read: Callable[[], bool], sticky: bool, title: str, on: str, off: str, do: str, keep: str, undo: str
 ) -> Check:
     """A sensor that goes on and off again; the texts say it in the sensor's own words."""
 
     def watch(look: Look) -> Watching:
-        signal = _Signal(read, look.now)
-        flickers = Found(False, f"{FLICKER_CHANGES} changes in a second", "The signal flickers: check the wiring")
-        if signal.on:
+        if read():
             # Stuck on, which a cut wire can look like.
             return Found(False, f"{on} from the start", f"It read {on} before anyone touched it")
-        while not signal.on:
+        while not read():
             if look.last:
                 return Found(False, f"stayed {off}", f"It never read {on}")
             look = yield do
-            if signal.look(look.now):
-                return flickers
+        began, is_on = look.now, True
         # Asked with it still on, unless it's sticky.
         while not sticky and not look.answered:
-            look = yield Ask(keep) if signal.on else do
-            if signal.look(look.now):
-                return flickers
-        began = signal.since
-        while signal.on or look.now - signal.since < STEADY_S:
-            if look.last and not signal.on:
-                break  # Off in time.
+            look = yield Ask(keep) if is_on else do
+            if (now_on := bool(read())) and not is_on:
+                began = look.now
+            is_on = now_on
+        while read():
             if look.last:
                 return Found(False, f"stayed {on}", f"It never went back to {off}")
             look = yield undo
-            if signal.look(look.now):
-                return flickers
-        measured = f"{on} for {max(signal.since - began, 0):.1f} s, then {off}"
+        measured = f"{on} for {look.now - began:.1f} s, then {off}"
         while not look.answered:
             look = yield Ask(f"Seen: {measured}")
         return Found(True, measured)
@@ -280,7 +314,8 @@ def beam_break(broken: Callable[[], bool], *, sticky: bool = False) -> Check:
 
     It has to read clear first, then broken, then clear. The step's question
     is asked while the beam is still blocked, so one person holds their hand
-    there and the other answers.
+    there and the other answers. It doesn't judge how steady the signal is:
+    add :func:`no_flicker` for that.
 
     Args:
         broken: Reads the sensor: true while the beam is blocked.
@@ -323,3 +358,289 @@ def pressed(is_pressed: Callable[[], bool], *, sticky: bool = False) -> Check:
         keep="Keep the switch pressed",
         undo="Now let go of the switch",
     )
+
+
+Guard = Callable[[], Callable[[float], str]]
+"""What must not happen while a check goes on.
+
+It's called each time the step opens, and gives back a function that looks once
+a loop: it takes the time in seconds, and returns what's wrong, or nothing.
+"""
+
+
+def on_for(signal: Callable[[], bool], for_s: float) -> Callable[[], bool]:
+    """A signal that's on only after it has been on for a while without a break. It's off at once.
+
+    Args:
+        signal: Reads the sensor.
+        for_s: How long, seconds.
+
+    Example:
+        >>> check = pressed(on_for(lambda: False, 0.2))
+    """
+    filter = Debouncer(for_s, Debouncer.DebounceType.RISING)
+    return lambda: filter.calculate(bool(signal()))
+
+
+def debounced(signal: Callable[[], bool], for_s: float) -> Callable[[], bool]:
+    """A signal that changes only once it has kept its new value for a while, both ways.
+
+    Args:
+        signal: Reads the sensor.
+        for_s: How long, seconds.
+
+    Example:
+        >>> check = pressed(debounced(lambda: False, 0.05))
+    """
+    filter = Debouncer(for_s, Debouncer.DebounceType.BOTH)
+    return lambda: filter.calculate(bool(signal()))
+
+
+def no_flicker(signal: Callable[[], bool], *, changes: int, within_s: float) -> Guard:
+    """Nothing may change this often, as a loose wire does. Give it the sensor itself, not a filtered one.
+
+    Args:
+        signal: Reads the sensor.
+        changes: This many changes, on and off counted separately, is too many.
+        within_s: In this time, seconds.
+
+    Raises:
+        ValueError: If changes is less than 2, or within_s isn't more than 0.
+
+    Example:
+        >>> guard = no_flicker(lambda: False, changes=6, within_s=1)
+    """
+    if changes < 2 or not within_s > 0:
+        raise ValueError(f"no_flicker needs 2 or more changes in more than 0 s, not {changes} in {within_s:g} s.")
+
+    def begin() -> Callable[[float], str]:
+        was, times = bool(signal()), deque[float](maxlen=changes)
+
+        def look(now: float) -> str:
+            nonlocal was
+            if (on := bool(signal())) != was:
+                was = on
+                times.append(now)
+                # Not exactly, as times are sums of loops.
+                if len(times) == changes and times[-1] - times[0] <= within_s + 1e-6:
+                    return f"The signal flickers: {changes} changes in {within_s:g} s"
+            return ""
+
+        return look
+
+    return begin
+
+
+def no_dropouts(signal: Callable[[], bool], name: str = "The signal") -> Guard:
+    """A signal that should stay on may not go off. It counts how often it does, and for how long.
+
+    Args:
+        signal: Reads it: true while all is well.
+        name: What it's called in the message.
+
+    Example:
+        >>> guard = no_dropouts(lambda: True, "The feeder")
+    """
+
+    def begin() -> Callable[[float], str]:
+        count, longest, since = 0, 0.0, None
+
+        def look(now: float) -> str:
+            nonlocal count, longest, since
+            if since is not None:
+                longest = max(longest, now - since)
+            if signal():
+                since = None
+            elif since is None:
+                count, since = count + 1, now
+            return f"{name} dropped out {count}\u00d7, longest {_amount(longest, 's')}" if count else ""
+
+        return look
+
+    return begin
+
+
+class _Rise:
+    """How much a count went up in all. Going down doesn't take anything off."""
+
+    def __init__(self, first: float) -> None:
+        self._last = first
+        self.total = 0.0
+
+    def add(self, count: float) -> float:
+        if count > self._last:
+            self.total += count - self._last
+        if count == count:  # Not nan.
+            self._last = count
+        return self.total
+
+
+def no_increase(name: str, count: Callable[[], float]) -> Guard:
+    """A count of yours may not go up, such as the errors of a CANivore. What it was when the step opened is fine.
+
+    Args:
+        name: What it counts, for the message.
+        count: Reads it.
+
+    Example:
+        >>> guard = no_increase("CANivore errors", lambda: 0)
+    """
+
+    def begin() -> Callable[[float], str]:
+        rise = _Rise(count())
+
+        def look(now: float) -> str:
+            return f"{name}: up {total:g}" if (total := rise.add(count())) else ""
+
+        return look
+
+    return begin
+
+
+def _can_status(bus: CANPort) -> tuple[int, int, int]:
+    """A bus's receive errors, transmit errors, and how often it shut itself off."""
+    status = RobotController.get_can_status(bus)
+    return status.receive_error_count, status.transmit_error_count, status.bus_off_count
+
+
+def no_can_errors(*buses: CANPort) -> Guard:
+    """No CAN bus may have a new error: one in receiving or sending, or shutting itself off.
+
+    It goes by WPILib's counts for each bus, so it can't say which device or
+    wire it was. Errors from before the step opened don't count.
+
+    Args:
+        buses: The buses, such as ``CANPort.CAN_S0``.
+
+    Raises:
+        ValueError: Without a bus.
+
+    Example:
+        >>> from wpilib import CANPort
+        >>> guard = no_can_errors(CANPort.CAN_S0, CANPort.CAN_S1)
+    """
+    if not buses:
+        raise ValueError("no_can_errors needs a bus, such as CANPort.CAN_S0.")
+
+    def begin() -> Callable[[float], str]:
+        rises = {bus: [_Rise(count) for count in _can_status(bus)] for bus in buses}
+
+        def look(now: float) -> str:
+            wrong = []
+            for bus, counts in rises.items():
+                receive, transmit, off = (rise.add(count) for rise, count in zip(counts, _can_status(bus), strict=True))
+                parts = [f"error count up {receive + transmit:g}"] if receive + transmit else []
+                parts += [f"shut itself off {off:g}\u00d7"] if off else []
+                if parts:
+                    wrong.append(f"{bus.name}: {', '.join(parts)}")
+            return "; ".join(wrong)
+
+        return look
+
+    return begin
+
+
+def check_while(check: Check, *guards: Guard) -> Check:
+    """A check that also fails as soon as a guard sees something wrong.
+
+    Args:
+        check: Decides when it worked, and brings its widget.
+        guards: What must not happen meanwhile.
+
+    Raises:
+        ValueError: Without a guard.
+
+    Example:
+        >>> beam = lambda: False
+        >>> check = check_while(beam_break(beam), no_flicker(beam, changes=6, within_s=1))
+    """
+    if not guards:
+        raise ValueError("check_while needs a guard, such as no_flicker(...).")
+
+    def watch(look: Look) -> Watching:
+        looks = [begin() for begin in guards]
+        watching = check(look)
+        said = None
+        while True:
+            if wrong := "; ".join(text for each in looks if (text := each(look.now))):
+                return Found(False, "", wrong)
+            try:
+                said = next(watching) if said is None else watching.send(look)
+            except StopIteration as done:
+                return done.value
+            look = yield said
+
+    has = check if isinstance(check, CheckWithReading) else CheckWithReading(check)
+    return CheckWithReading(watch, has.reading, has.needs_ask)
+
+
+def watch_until_done(*guards: Guard) -> Check:
+    """Only watches for trouble, until the operator answers the step's question.
+
+    What a guard sees is shown at once, and it goes on counting, so the
+    operator can go back and find the spot. Any of it fails the step in the
+    end, even if all is well again. The step needs an ``ask``.
+
+    Args:
+        guards: What must not happen.
+
+    Raises:
+        ValueError: Without a guard.
+
+    Example:
+        >>> check = watch_until_done(no_dropouts(lambda: True, "The feeder"))
+    """
+    if not guards:
+        raise ValueError("watch_until_done needs a guard, such as no_dropouts(...).")
+
+    def watch(look: Look) -> Watching:
+        looks = [begin() for begin in guards]
+        wrong = [""] * len(looks)
+        began = look.now
+        while True:
+            # What one saw stays, even if it has nothing to say now.
+            wrong = [each(look.now) or before for each, before in zip(looks, wrong, strict=True)]
+            all_wrong = "; ".join(text for text in wrong if text)
+            if look.answered:
+                return Found(not all_wrong, "" if all_wrong else f"no problems in {look.now - began:.1f} s", all_wrong)
+            look = yield Ask(all_wrong or "No problems so far")
+
+    return CheckWithReading(watch, needs_ask=True)
+
+
+def can_wiring(*buses: CANPort) -> Check:
+    """Fails on any new error on the CAN buses while someone moves the wires. They say when they're done.
+
+    The same as ``watch_until_done(no_can_errors(...))``. The step needs an ``ask``.
+
+    Args:
+        buses: The buses, such as ``CANPort.CAN_S0``.
+
+    Raises:
+        ValueError: Without a bus.
+
+    Example:
+        >>> from raptaboardlib import Checklist
+        >>> from wpilib import CANPort
+        >>> pit = Checklist("pit", "Pit")
+        >>> check = can_wiring(CANPort.CAN_S0, CANPort.CAN_S1)
+        >>> pit.watch("wires", "Move the CAN wires, one section at a time", check, ask="Moved them all?")
+    """
+    return watch_until_done(no_can_errors(*buses))
+
+
+def sensor_wiring(signal: Callable[[], bool]) -> Check:
+    """Fails if a sensor that should stay on goes off while someone moves its wires. They say when they're done.
+
+    For a sensor that reads on with nobody touching it, such as a normally
+    closed switch. The same as ``watch_until_done(no_dropouts(...))``, with a
+    light. The step needs an ``ask``.
+
+    Args:
+        signal: Reads the sensor: true while nobody touches it.
+
+    Example:
+        >>> check = sensor_wiring(lambda: True)
+    """
+    watch = watch_until_done(no_dropouts(signal, "The sensor"))
+    return CheckWithReading(watch, Reading(signal, "Sensor", "on", "off"), needs_ask=True)

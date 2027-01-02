@@ -5,16 +5,20 @@ import static io.github.raptacon.raptaboard.PageTest.mistake;
 import static io.github.raptacon.raptaboard.Widgets.label;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Milliseconds;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.StringPublisher;
 import org.wpilib.simulation.AlertSim;
@@ -267,5 +271,92 @@ class ChecklistRunnerTest extends Tables {
     assertEquals(
         List.of("Step \"Odd\" failed: The check failed: IllegalStateException: CAN timeout"), RaptaboardTest.alerts());
     AlertSim.resetData();
+  }
+
+  @Test
+  void aWiringTestNeedsAQuestion() {
+    var guard = noDropouts(() -> true);
+    for (var check :
+        List.of(
+            canWiring(CANPort.CAN_S0),
+            sensorWiring(() -> true),
+            watchUntilDone(guard),
+            checkWhile(watchUntilDone(guard), guard))) {
+      var rb = new Raptaboard("", m_nt, () -> m_now);
+      var list = new Checklist("wires", "Wires");
+      var step = list.watch("step", "Step", check);
+      var error = assertThrows(ChecklistException.class, () -> rb.add(list));
+      assertTrue(error.getMessage().contains("needs an ask"), error.getMessage());
+      step.ask("Done?");
+      rb.add(list);
+    }
+  }
+
+  @Test
+  void partsThatCantWorkAreRefused() {
+    for (Executable make :
+        List.<Executable>of(
+            () -> noCanErrors(),
+            () -> canWiring(),
+            () -> watchUntilDone(),
+            () -> checkWhile(beamBreak(() -> false)),
+            () -> noFlicker(() -> false, 1, 1),
+            () -> noFlicker(() -> false, 6, 0),
+            () -> throughRange(() -> 0, 5, 5),
+            () -> throughRange(() -> 0, 85, 5))) {
+      assertThrows(IllegalArgumentException.class, make);
+    }
+  }
+
+  @Test
+  void eachTryStartsFresh() {
+    var check = sensorWiring(() -> m_beam);
+    var first = check.begin();
+    first.look(new Look(0, false, false));
+    m_beam = true;
+    var said = first.look(new Look(0.02, false, false));
+    assertEquals("The sensor dropped out 1×, longest 0.02 s", said.m_message);
+    assertEquals("No problems so far", check.begin().look(new Look(1, false, false)).m_message);
+  }
+
+  @Test
+  void aGuardKeepsTheChecksOwnWidget() {
+    var guard = noDropouts(() -> true);
+    assertEquals("Beam", checkWhile(beamBreak(() -> false), guard).reading().m_title);
+    assertNull(checkWhile(seen(() -> false), guard).reading());
+    assertEquals("Sensor", sensorWiring(() -> true).reading().m_title);
+  }
+
+  @Test
+  void aReadingThatIsntANumber() {
+    m_number = Double.NaN;
+    var range = throughRange(() -> m_number, 5, 85).begin();
+    assertEquals(
+        "Move it to 5 and 85. So far: no reading", range.look(new Look(0, false, false)).m_message);
+    var rise = noIncrease("Errors", () -> m_number).begin();
+    var said = new ArrayList<String>();
+    for (double value : new double[] {2, Double.NaN, 2, 5}) {
+      m_number = value;
+      said.add(rise.look(0));
+    }
+    assertEquals(List.of("", "", "", "Errors: up 3"), said);
+  }
+
+  @Test
+  void timesCanHaveUnits() {
+    m_beam = true;
+    var guard = noFlicker(() -> m_beam, 2, Milliseconds.of(500)).begin();
+    m_beam = false;
+    assertEquals("", guard.look(1));
+    m_beam = true;
+    assertEquals("The signal flickers: 2 changes in 0.5 s", guard.look(1.5));
+    m_beam = false;
+    assertFalse(onFor(() -> m_beam, Milliseconds.of(50)).getAsBoolean());
+    assertFalse(debounced(() -> m_beam, Milliseconds.of(50)).getAsBoolean());
+  }
+
+  @Test
+  void wpilibsCanStatusIsWhatItReads() {
+    assertEquals(new Checks.CanCounts(0, 0, 0), Checks.canCounts(CANPort.CAN_S0));
   }
 }

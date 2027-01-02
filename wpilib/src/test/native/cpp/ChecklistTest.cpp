@@ -443,18 +443,73 @@ TEST_CASE_METHOD(Runs, "Let go before the answer, it asks for it again") {
   says("asking", "Keep the switch pressed");
 }
 
-TEST_CASE_METHOD(Runs, "Many slow changes aren't a wiring fault") {
-  m_rb = MakeRaptaboard();
-  Checklist list{"arm", "Arm"};
-  list.Watch("switch", "Switch", Pressed([this] { return m_beam; }),
-             {.ask = "Lit?", .limit = 60_s});
-  m_rb->Add(list);
-  Open("arm", "switch");
-  for (int i = 0; i < 10; ++i) {
-    m_beam = !m_beam;
-    Pass(0.4_s);
-    CHECK(Step().at("phase").get_string() != "done");
+TEST_CASE_METHOD(Runs, "A wiring test needs a question") {
+  auto isOn = [] { return true; };
+  auto guard = NoDropouts(isOn);
+  for (const auto& check :
+       std::vector<Check>{CanWiring({wpi::CANPort::CAN_S0}), SensorWiring(isOn),
+                          WatchUntilDone({guard}),
+                          CheckWhile(WatchUntilDone({guard}), {guard})}) {
+    m_rb = MakeRaptaboard();
+    Checklist without{"wires", "Wires"};
+    without.Watch("step", "Step", check);
+    CHECK_THROWS_WITH(m_rb->Add(without),
+                      Catch::Matchers::ContainsSubstring("needs an ask"));
+    Checklist with{"wires", "Wires"};
+    with.Watch("step", "Step", check, {.ask = "Done?"});
+    m_rb->Add(with);
   }
+}
+
+TEST_CASE("Parts that can't work are refused") {
+  auto isOn = [] { return true; };
+  auto zero = [] { return 0.0; };
+  using Wrong = std::invalid_argument;
+  CHECK_THROWS_AS(NoCanErrors({}), Wrong);
+  CHECK_THROWS_AS(CanWiring({}), Wrong);
+  CHECK_THROWS_AS(WatchUntilDone({}), Wrong);
+  CHECK_THROWS_AS(CheckWhile(Pressed(isOn), {}), Wrong);
+  CHECK_THROWS_AS(NoFlicker(isOn, 1, 1_s), Wrong);
+  CHECK_THROWS_AS(NoFlicker(isOn, 6, 0_s), Wrong);
+  CHECK_THROWS_AS(ThroughRange(zero, 5, 5), Wrong);
+  CHECK_THROWS_AS(ThroughRange(zero, 85, 5), Wrong);
+}
+
+TEST_CASE("Each try of a guard starts fresh") {
+  bool isOn = false;
+  auto guard = NoDropouts([&] { return isOn; }, "The feeder");
+  auto first = guard();
+  CHECK(first(0_s) == "The feeder dropped out 1×, longest 0 s");
+  isOn = true;
+  CHECK(first(0.5_s) == "The feeder dropped out 1×, longest 0.5 s");
+  CHECK(guard()(1_s) == "");
+}
+
+TEST_CASE("A count that isn't a number") {
+  double count = 2;
+  auto look = NoIncrease("Errors", [&] { return count; })();
+  count = std::numeric_limits<double>::quiet_NaN();
+  CHECK(look(0_s) == "");
+  count = 2;
+  CHECK(look(0_s) == "");
+  count = 5;
+  CHECK(look(0_s) == "Errors: up 3");
+}
+
+TEST_CASE("The CAN buses' names and counts") {
+  for (auto bus : {wpi::CANPort::CAN_S4, wpi::CANPort::CAN_D0}) {
+    auto counts = detail::ReadCanCounts(bus);
+    CHECK(counts.receive + counts.transmit + counts.off == 0);
+  }
+  int errors = 0;
+  detail::CanCountsSource() = [&](wpi::CANPort) {
+    return detail::CanCounts{.receive = errors};
+  };
+  auto look = NoCanErrors({wpi::CANPort::CAN_S4, wpi::CANPort::CAN_D0})();
+  errors = 2;
+  auto said = look(0_s);
+  detail::CanCountsSource() = detail::ReadCanCounts;
+  CHECK(said == "CAN_S4: error count up 2; CAN_D0: error count up 2");
 }
 
 TEST_CASE_METHOD(Runs, "A check that asks again after the answer") {

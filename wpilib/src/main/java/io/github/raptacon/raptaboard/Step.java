@@ -484,6 +484,10 @@ public abstract sealed class Step<S extends Step<S>> {
         throw new ChecklistException(
             where + ": verdict " + verdict + (m_ask.isBlank() ? " needs a question." : " has no question."));
       }
+      if (verdict == Verdict.ROBOT && m_check.needsAsk()) {
+        throw new ChecklistException(
+            where + " needs an ask: this check goes on until the operator answers.");
+      }
       if (m_limit != null && !(m_limit > 0 && m_limit <= MOST_LIMIT)) {
         throw new ChecklistException(
             where + ": the limit is more than 0 and at most " + Texts.number(MOST_LIMIT) + " s, not " + m_limit + ".");

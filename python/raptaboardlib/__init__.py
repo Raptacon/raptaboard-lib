@@ -45,7 +45,24 @@ Code that uses Elastic's library changes only its import, to ``from raptaboardli
 from raptaboardlib import elasticlib
 from raptaboardlib.catalog import PageError
 from raptaboardlib.checklists import Checklist, ChecklistError
-from raptaboardlib.checks import beam_break, moved, pressed, seen, within
+from raptaboardlib.checks import (
+    beam_break,
+    can_wiring,
+    check_while,
+    debounced,
+    moved,
+    no_can_errors,
+    no_dropouts,
+    no_flicker,
+    no_increase,
+    on_for,
+    pressed,
+    seen,
+    sensor_wiring,
+    through_range,
+    watch_until_done,
+    within,
+)
 from raptaboardlib.controls import controller_button
 from raptaboardlib.deck import choices, hold_key, set_key, step, toggle_key
 from raptaboardlib.elasticlib import Notification, NotificationLevel
@@ -86,11 +103,14 @@ __all__ = [
     "Widget",
     "beam_break",
     "camera",
+    "can_wiring",
+    "check_while",
     "checkbox",
     "choices",
     "chooser",
     "command",
     "controller_button",
+    "debounced",
     "elasticlib",
     "field",
     "gauge",
@@ -102,18 +122,26 @@ __all__ = [
     "light",
     "line",
     "moved",
+    "no_can_errors",
+    "no_dropouts",
+    "no_flicker",
+    "no_increase",
     "number",
+    "on_for",
     "pid",
     "pressed",
     "seen",
+    "sensor_wiring",
     "set_key",
     "slider",
     "step",
     "switch",
     "table",
     "text",
+    "through_range",
     "toggle_button",
     "toggle_key",
+    "watch_until_done",
     "widget",
     "within",
 ]

@@ -3,20 +3,50 @@ package io.github.raptacon.raptaboard;
 import static org.wpilib.units.Units.Seconds;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.wpilib.hardware.bus.CANPort;
+import org.wpilib.math.filter.Debouncer;
+import org.wpilib.math.filter.Debouncer.DebounceType;
+import org.wpilib.system.RobotController;
 import org.wpilib.units.measure.Time;
 
 /**
- * Checks: how the robot decides that a step worked. Import them with {@code import static
+ * Checks: how the robot decides that a step worked, and the parts to build your own from. Import them with {@code import static
  * io.github.raptacon.raptaboard.Checks.*;}.
  *
  * <p>Each takes a function that reads the sensor, not its value now, so it can look again every loop. Each but {@link
- * #seen} also brings a widget to its step, showing what the robot reads now.
+ * #seen} and {@link #canWiring} also brings a widget to its step, showing what the robot reads now.
+ *
+ * <p>When one of those isn't enough, build on it. Nothing here is judged unless you ask:
+ *
+ * <ul>
+ *   <li>Filters clean up a signal: {@link #onFor}, {@link #debounced}.
+ *   <li>Guards say what must not happen meanwhile: {@link #noFlicker}, {@link #noDropouts}, {@link #noCanErrors},
+ *       {@link #noIncrease}.
+ *   <li>{@link #checkWhile} is a check that also fails if a guard sees something. {@link #watchUntilDone} is only
+ *       guards, until the operator says they're done.
+ * </ul>
  */
 public final class Checks {
+  /** A bus's receive errors, transmit errors, and how often it shut itself off. */
+  record CanCounts(int receive, int transmit, int off) {}
+
+  /** Reads WPILib's counts. Tests put their own here. */
+  static Function<CANPort, CanCounts> s_canCounts = Checks::canCounts;
+
   private Checks() {}
+
+  static CanCounts canCounts(CANPort bus) {
+    var status = RobotController.getCANStatus(bus);
+    return new CanCounts(status.receiveErrorCount, status.transmitErrorCount, status.busOffCount);
+  }
 
   /**
    * Passes once a position has changed enough, either way, since the step began.
@@ -55,7 +85,7 @@ public final class Checks {
   /**
    * Passes when a beam break sensor sees a hand come and go. It has to read clear first, then broken, then clear. The
    * step's question is asked while the beam is still blocked, so one person holds their hand there and the other
-   * answers.
+   * answers. It doesn't judge how steady the signal is: add {@link #noFlicker} for that.
    *
    * @param broken reads the sensor: true while the beam is blocked
    * @return the check
@@ -86,6 +116,444 @@ public final class Checks {
         "Press the switch",
         "Keep the switch pressed",
         "Now let go of the switch");
+  }
+
+  /**
+   * Passes once a position has been to both ends of its range, in either order. For an arm or elevator moved by hand.
+   * The step says how far it got so far, so one that sticks shows, and so does a sensor that counts the wrong way.
+   *
+   * <p>An encoder that counts from where it was switched on has to be zeroed first; {@link #moved} doesn't need that.
+   *
+   * @param position reads the position, from any encoder
+   * @param low the low end, a little inside the real one
+   * @param high the high end
+   * @return the check
+   * @throws IllegalArgumentException if low isn't below high
+   */
+  public static ThroughRange throughRange(DoubleSupplier position, double low, double high) {
+    return new ThroughRange(position, low, high);
+  }
+
+  /**
+   * Fails on any new error on the CAN buses while someone moves the wires. They say when they're done. The same as
+   * {@code watchUntilDone(noCanErrors(...))}. The step needs an {@code ask}.
+   *
+   * @param buses the buses, such as {@code CANPort.CAN_S0}
+   * @return the check
+   * @throws IllegalArgumentException without a bus
+   */
+  public static Check canWiring(CANPort... buses) {
+    return watchUntilDone(noCanErrors(buses));
+  }
+
+  /**
+   * Fails if a sensor that should stay on goes off while someone moves its wires. They say when they're done. For a
+   * sensor that reads on with nobody touching it, such as a normally closed switch. The same as {@code
+   * watchUntilDone(noDropouts(...))}, with a light. The step needs an {@code ask}.
+   *
+   * @param signal reads the sensor: true while nobody touches it
+   * @return the check
+   */
+  public static Check sensorWiring(BooleanSupplier signal) {
+    return new Guarded(
+        watchUntilDone(noDropouts(signal, "The sensor"))::begin,
+        Reading.light("Sensor", signal, "on", "off"),
+        true);
+  }
+
+  /**
+   * A signal that's on only after it has been on for a while without a break. It's off at once.
+   *
+   * @param signal reads the sensor
+   * @param seconds how long, seconds
+   * @return the signal, to give to a check
+   */
+  public static BooleanSupplier onFor(BooleanSupplier signal, double seconds) {
+    return filtered(signal, seconds, DebounceType.RISING);
+  }
+
+  /**
+   * A signal that's on only after it has been on for a while without a break. It's off at once.
+   *
+   * @param signal reads the sensor
+   * @param time how long
+   * @return the signal, to give to a check
+   */
+  public static BooleanSupplier onFor(BooleanSupplier signal, Time time) {
+    return onFor(signal, time.in(Seconds));
+  }
+
+  /**
+   * A signal that changes only once it has kept its new value for a while, both ways.
+   *
+   * @param signal reads the sensor
+   * @param seconds how long, seconds
+   * @return the signal, to give to a check
+   */
+  public static BooleanSupplier debounced(BooleanSupplier signal, double seconds) {
+    return filtered(signal, seconds, DebounceType.BOTH);
+  }
+
+  /**
+   * A signal that changes only once it has kept its new value for a while, both ways.
+   *
+   * @param signal reads the sensor
+   * @param time how long
+   * @return the signal, to give to a check
+   */
+  public static BooleanSupplier debounced(BooleanSupplier signal, Time time) {
+    return debounced(signal, time.in(Seconds));
+  }
+
+  private static BooleanSupplier filtered(BooleanSupplier signal, double seconds, DebounceType type) {
+    var filter = new Debouncer(seconds, type);
+    return () -> filter.calculate(signal.getAsBoolean());
+  }
+
+  /**
+   * A check that also fails as soon as a guard sees something wrong.
+   *
+   * @param check decides when it worked, and brings its widget
+   * @param guards what must not happen meanwhile
+   * @return the check
+   * @throws IllegalArgumentException without a guard
+   */
+  public static Check checkWhile(Check check, Guard... guards) {
+    needGuards("checkWhile", guards);
+    return new Guarded(
+        () -> {
+          var looks = begin(guards);
+          var checking = check.begin();
+          return look -> {
+            var wrong =
+                looks.stream()
+                    .map(each -> each.look(look.now()))
+                    .filter(text -> !text.isEmpty())
+                    .collect(Collectors.joining("; "));
+            return wrong.isEmpty() ? checking.look(look) : Progress.fail("", wrong);
+          };
+        },
+        check.reading(),
+        check.needsAsk());
+  }
+
+  /**
+   * Only watches for trouble, until the operator answers the step's question. What a guard sees is shown at once, and
+   * it goes on counting, so the operator can go back and find the spot. Any of it fails the step in the end, even if
+   * all is well again. The step needs an {@code ask}.
+   *
+   * @param guards what must not happen
+   * @return the check
+   * @throws IllegalArgumentException without a guard
+   */
+  public static Check watchUntilDone(Guard... guards) {
+    needGuards("watchUntilDone", guards);
+    return new Guarded(() -> new UntilDone(begin(guards)), null, true);
+  }
+
+  private static void needGuards(String name, Guard... guards) {
+    if (guards.length == 0) {
+      throw new IllegalArgumentException(name + " needs a guard, such as noFlicker(...).");
+    }
+  }
+
+  private static List<Guard.Try> begin(Guard... guards) {
+    return Arrays.stream(guards).map(Guard::begin).toList();
+  }
+
+  /**
+   * Nothing may change this often, as a loose wire does. Give it the sensor itself, not a filtered one.
+   *
+   * @param signal reads the sensor
+   * @param changes this many changes, on and off counted separately, is too many
+   * @param withinSeconds in this time, seconds
+   * @return the guard
+   * @throws IllegalArgumentException if changes is less than 2, or the time isn't more than 0
+   */
+  public static Guard noFlicker(BooleanSupplier signal, int changes, double withinSeconds) {
+    var when = Texts.number(withinSeconds) + " s";
+    if (changes < 2 || !(withinSeconds > 0)) {
+      throw new IllegalArgumentException(
+          "noFlicker needs 2 or more changes in more than 0 s, not " + changes + " in " + when + ".");
+    }
+    return () ->
+        new Guard.Try() {
+          private final ArrayDeque<Double> m_times = new ArrayDeque<>();
+          private boolean m_was = signal.getAsBoolean();
+
+          @Override
+          public String look(double now) {
+            if (signal.getAsBoolean() == m_was) {
+              return "";
+            }
+            m_was = !m_was;
+            m_times.addLast(now);
+            if (m_times.size() > changes) {
+              m_times.removeFirst();
+            }
+            // Not exactly, as times are sums of loops.
+            return m_times.size() == changes && now - m_times.getFirst() <= withinSeconds + 1e-6
+                ? "The signal flickers: " + changes + " changes in " + when
+                : "";
+          }
+        };
+  }
+
+  /**
+   * Nothing may change this often, as a loose wire does. Give it the sensor itself, not a filtered one.
+   *
+   * @param signal reads the sensor
+   * @param changes this many changes, on and off counted separately, is too many
+   * @param within in this time
+   * @return the guard
+   * @throws IllegalArgumentException if changes is less than 2, or the time isn't more than 0
+   */
+  public static Guard noFlicker(BooleanSupplier signal, int changes, Time within) {
+    return noFlicker(signal, changes, within.in(Seconds));
+  }
+
+  /**
+   * A signal that should stay on may not go off. It counts how often it does, and for how long.
+   *
+   * @param signal reads it: true while all is well
+   * @return the guard
+   */
+  public static Guard noDropouts(BooleanSupplier signal) {
+    return noDropouts(signal, "The signal");
+  }
+
+  /**
+   * A signal that should stay on may not go off. It counts how often it does, and for how long.
+   *
+   * @param signal reads it: true while all is well
+   * @param name what it's called in the message
+   * @return the guard
+   */
+  public static Guard noDropouts(BooleanSupplier signal, String name) {
+    return () ->
+        new Guard.Try() {
+          private int m_count;
+          private double m_longest;
+          private double m_since = Double.NaN;
+
+          @Override
+          public String look(double now) {
+            if (!Double.isNaN(m_since)) {
+              m_longest = Math.max(m_longest, now - m_since);
+            }
+            if (signal.getAsBoolean()) {
+              m_since = Double.NaN;
+            } else if (Double.isNaN(m_since)) {
+              m_count++;
+              m_since = now;
+            }
+            return m_count == 0
+                ? ""
+                : name + " dropped out " + m_count + "×, longest " + Texts.amount(m_longest, "s");
+          }
+        };
+  }
+
+  /**
+   * A count of yours may not go up, such as the errors of a CANivore. What it was when the step opened is fine.
+   *
+   * @param name what it counts, for the message
+   * @param count reads it
+   * @return the guard
+   */
+  public static Guard noIncrease(String name, DoubleSupplier count) {
+    return () -> {
+      var rise = new Rise(count.getAsDouble());
+      return now -> {
+        double total = rise.add(count.getAsDouble());
+        return total > 0 ? name + ": up " + Texts.number(total) : "";
+      };
+    };
+  }
+
+  /**
+   * No CAN bus may have a new error: one in receiving or sending, or shutting itself off. It goes by WPILib's counts
+   * for each bus, so it can't say which device or wire it was. Errors from before the step opened don't count.
+   *
+   * @param buses the buses, such as {@code CANPort.CAN_S0}
+   * @return the guard
+   * @throws IllegalArgumentException without a bus
+   */
+  public static Guard noCanErrors(CANPort... buses) {
+    if (buses.length == 0) {
+      throw new IllegalArgumentException("noCanErrors needs a bus, such as CANPort.CAN_S0.");
+    }
+    return () -> {
+      var rises = Arrays.stream(buses).map(BusRise::new).toList();
+      return now ->
+          rises.stream().map(BusRise::look).filter(text -> !text.isEmpty()).collect(Collectors.joining("; "));
+    };
+  }
+
+  /** How much a count went up in all. Going down doesn't take anything off. */
+  private static final class Rise {
+    private double m_last;
+    private double m_total;
+
+    Rise(double first) {
+      m_last = first;
+    }
+
+    double add(double count) {
+      if (count > m_last) {
+        m_total += count - m_last;
+      }
+      if (!Double.isNaN(count)) {
+        m_last = count;
+      }
+      return m_total;
+    }
+  }
+
+  /** What went wrong on one bus. */
+  private static final class BusRise {
+    private final CANPort m_bus;
+    private final Rise m_receive;
+    private final Rise m_transmit;
+    private final Rise m_off;
+
+    BusRise(CANPort bus) {
+      m_bus = bus;
+      var first = s_canCounts.apply(bus);
+      m_receive = new Rise(first.receive);
+      m_transmit = new Rise(first.transmit);
+      m_off = new Rise(first.off);
+    }
+
+    String look() {
+      var counts = s_canCounts.apply(m_bus);
+      double errors = m_receive.add(counts.receive) + m_transmit.add(counts.transmit);
+      double off = m_off.add(counts.off);
+      var parts = new ArrayList<String>();
+      if (errors > 0) {
+        parts.add("error count up " + Texts.number(errors));
+      }
+      if (off > 0) {
+        parts.add("shut itself off " + Texts.number(off) + "×");
+      }
+      return parts.isEmpty() ? "" : m_bus.name() + ": " + String.join(", ", parts);
+    }
+  }
+
+  /** A check made of others. */
+  private record Guarded(Supplier<Try> start, Reading reading, boolean needsAsk) implements Check {
+    @Override
+    public Try begin() {
+      return start.get();
+    }
+  }
+
+  /** One try of {@link #watchUntilDone}. */
+  private static final class UntilDone implements Check.Try {
+    private final List<Guard.Try> m_looks;
+    private final String[] m_wrong;
+    private double m_began = Double.NaN;
+
+    UntilDone(List<Guard.Try> looks) {
+      m_looks = looks;
+      m_wrong = new String[looks.size()];
+      Arrays.fill(m_wrong, "");
+    }
+
+    @Override
+    public Progress look(Look look) {
+      if (Double.isNaN(m_began)) {
+        m_began = look.now();
+      }
+      for (int i = 0; i < m_wrong.length; i++) {
+        // What one saw stays, even if it has nothing to say now.
+        var text = m_looks.get(i).look(look.now());
+        m_wrong[i] = text.isEmpty() ? m_wrong[i] : text;
+      }
+      var wrong = Arrays.stream(m_wrong).filter(text -> !text.isEmpty()).collect(Collectors.joining("; "));
+      if (!look.answered()) {
+        return Progress.ask(wrong.isEmpty() ? "No problems so far" : wrong);
+      }
+      return wrong.isEmpty()
+          ? Progress.pass("no problems in " + Texts.seconds(look.now() - m_began) + " s")
+          : Progress.fail("", wrong);
+    }
+  }
+
+  /** A position that has to go through its range. Made with {@link Checks#throughRange}. */
+  public static final class ThroughRange implements Check {
+    private final DoubleSupplier m_position;
+    private final double m_low;
+    private final double m_high;
+    private String m_unit = "";
+
+    private ThroughRange(DoubleSupplier position, double low, double high) {
+      if (!(low < high)) {
+        throw new IllegalArgumentException(
+            "throughRange goes from low to high, not from "
+                + Texts.number(low)
+                + " to "
+                + Texts.number(high)
+                + ".");
+      }
+      m_position = position;
+      m_low = low;
+      m_high = high;
+    }
+
+    /**
+     * Names the units, for the message and the log.
+     *
+     * @param unit the units' name, such as {@code "°"}
+     * @return this
+     */
+    public ThroughRange unit(String unit) {
+      m_unit = unit;
+      return this;
+    }
+
+    @Override
+    public Try begin() {
+      return new Try() {
+        private double m_lowest = Double.POSITIVE_INFINITY;
+        private double m_highest = Double.NEGATIVE_INFINITY;
+
+        @Override
+        public Progress look(Look look) {
+          double reading = m_position.getAsDouble();
+          // A reading that isn't a number (NaN) is neither.
+          if (reading < m_lowest) {
+            m_lowest = reading;
+          }
+          if (reading > m_highest) {
+            m_highest = reading;
+          }
+          var seen =
+              m_lowest > m_highest
+                  ? "no reading"
+                  : Texts.amount(m_lowest, m_unit) + " to " + Texts.amount(m_highest, m_unit);
+          var left = new ArrayList<String>();
+          if (m_lowest > m_low) {
+            left.add(Texts.amount(m_low, m_unit));
+          }
+          if (m_highest < m_high) {
+            left.add(Texts.amount(m_high, m_unit));
+          }
+          if (left.isEmpty()) {
+            return Progress.pass(seen);
+          }
+          var ends = String.join(" and ", left);
+          return look.last()
+              ? Progress.fail(seen, "It has to reach " + ends)
+              : Progress.waiting("Move it to " + ends + ". So far: " + seen);
+        }
+      };
+    }
+
+    @Override
+    public Reading reading() {
+      return Reading.number("Now", m_position, m_unit);
+    }
   }
 
   /** A position that has to change. Made with {@link Checks#moved}. */
@@ -262,12 +730,6 @@ public final class Checks {
 
   /** A sensor that has to go on and off again. Made with {@link Checks#beamBreak} or {@link Checks#pressed}. */
   public static final class OnThenOff implements Check {
-    /** This many changes within a second is a flickering signal, not a hand. */
-    private static final int FLICKER_CHANGES = 6;
-
-    /** How long it must stay off again before the check ends, seconds. A loose wire doesn't. */
-    private static final double STEADY = 0.5;
-
     private final BooleanSupplier m_read;
     private final String m_title;
     private final String m_on;
@@ -317,46 +779,33 @@ public final class Checks {
     }
 
     private final class Watching implements Try {
-      private final ArrayDeque<Double> m_changes = new ArrayDeque<>();
       private Part m_part = Part.START;
-      private boolean m_isOn;
-      private double m_since;
       private double m_began;
+      private boolean m_wasOn;
       private String m_measured = "";
-
-      /** Reads it. Returns whether it's flickering. */
-      private boolean flickers(double now) {
-        boolean on = m_read.getAsBoolean();
-        if (on != m_isOn) {
-          m_isOn = on;
-          m_since = now;
-          m_changes.addLast(now);
-          if (m_changes.size() > FLICKER_CHANGES) {
-            m_changes.removeFirst();
-          }
-        }
-        return m_changes.size() == FLICKER_CHANGES && m_changes.getLast() - m_changes.getFirst() <= 1.0;
-      }
 
       @Override
       public Progress look(Look look) {
+        if (m_part == Part.SEEN) {
+          return seen(look);
+        }
+        boolean isOn = m_read.getAsBoolean();
+        if (isOn && !m_wasOn && m_part != Part.TURN_OFF) {
+          m_began = look.now();
+        }
+        m_wasOn = isOn;
         if (m_part == Part.START) {
-          m_isOn = m_read.getAsBoolean();
-          m_since = look.now();
-          if (m_isOn) {
+          if (isOn) {
             // Stuck on, which a cut wire can look like.
             return Progress.fail(
                 m_on + " from the start", "It read " + m_on + " before anyone touched it");
           }
           m_part = Part.TURN_ON;
-        } else if (m_part != Part.SEEN && flickers(look.now())) {
-          return Progress.fail(
-              FLICKER_CHANGES + " changes in a second", "The signal flickers: check the wiring");
         }
 
         // One part can end and the next begin in the same look.
         if (m_part == Part.TURN_ON) {
-          if (!m_isOn) {
+          if (!isOn) {
             return look.last()
                 ? Progress.fail("stayed " + m_off, "It never read " + m_on)
                 : Progress.waiting(m_do);
@@ -366,23 +815,21 @@ public final class Checks {
         if (m_part == Part.ANSWER) {
           // Asked with it still on, unless it's sticky.
           if (!m_sticky && !look.answered()) {
-            return m_isOn ? Progress.ask(m_keep) : Progress.waiting(m_do);
+            return isOn ? Progress.ask(m_keep) : Progress.waiting(m_do);
           }
-          m_began = m_since;
           m_part = Part.TURN_OFF;
         }
-        if (m_part == Part.TURN_OFF) {
-          boolean steady = !m_isOn && look.now() - m_since >= STEADY;
-          // Off when the time is up is off in time.
-          if (!steady && !(look.last() && !m_isOn)) {
-            return look.last()
-                ? Progress.fail("stayed " + m_on, "It never went back to " + m_off)
-                : Progress.waiting(m_undo);
-          }
-          m_measured =
-              m_on + " for " + Texts.seconds(Math.max(m_since - m_began, 0)) + " s, then " + m_off;
-          m_part = Part.SEEN;
+        if (isOn) {
+          return look.last()
+              ? Progress.fail("stayed " + m_on, "It never went back to " + m_off)
+              : Progress.waiting(m_undo);
         }
+        m_measured = m_on + " for " + Texts.seconds(look.now() - m_began) + " s, then " + m_off;
+        m_part = Part.SEEN;
+        return seen(look);
+      }
+
+      private Progress seen(Look look) {
         return look.answered() ? Progress.pass(m_measured) : Progress.ask("Seen: " + m_measured);
       }
     }

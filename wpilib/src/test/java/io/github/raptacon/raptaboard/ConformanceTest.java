@@ -5,18 +5,25 @@ import static io.github.raptacon.raptaboard.commandsv2.Motions.motion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.wpilib.command2.Command;
 import org.wpilib.command2.button.Trigger;
 import org.wpilib.driverstation.Gamepad;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.math.util.MathShared;
+import org.wpilib.math.util.MathSharedStore;
 import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.StringPublisher;
 import org.wpilib.simulation.DriverStationSim;
@@ -30,7 +37,7 @@ class ConformanceTest extends MotorTables {
   private static final double SETTLED = 0.1;
   private static final double LAST = 0.5;
   private static final Set<String> ABOUT =
-      Set.of("command", "check", "sticky", "ask", "limit", "toggle", "idle");
+      Set.of("command", "check", "sticky", "ask", "limit", "toggle", "idle", "filter", "guards");
 
   private final Map<String, Object> m_inputs =
       new HashMap<>(
@@ -41,6 +48,7 @@ class ConformanceTest extends MotorTables {
               Map.entry("button", false),
               Map.entry("plugged_in", true),
               Map.entry("sensor", 0L),
+              Map.entry("can", List.of(0L, 0L, 0L)),
               Map.entry("open", true),
               Map.entry("dashboard", true),
               Map.entry("answered", false),
@@ -51,6 +59,7 @@ class ConformanceTest extends MotorTables {
   private boolean m_onPage;
   private StringPublisher m_topic;
   private int m_turn;
+  private final MathShared m_wpilib = MathSharedStore.getMathShared();
 
   static Stream<Arguments> cases() {
     return Stream.of("motors", "checks").flatMap(ConformanceTest::cases);
@@ -72,19 +81,97 @@ class ConformanceTest extends MotorTables {
   }
 
   private boolean isOn() {
-    return Boolean.TRUE.equals(m_inputs.get("sensor"));
+    return m_inputs.get("sensor") instanceof Number number
+        ? number.doubleValue() != 0
+        : Boolean.TRUE.equals(m_inputs.get("sensor"));
+  }
+
+  private Checks.CanCounts canCounts(CANPort bus) {
+    var counts = numbers(m_inputs.get("can"));
+    return new Checks.CanCounts((int) counts[0], (int) counts[1], (int) counts[2]);
+  }
+
+  /** WPILib's filters go by its clock, which a robot has in common with this library. */
+  @BeforeEach
+  void sameClock() {
+    MathSharedStore.setMathShared(
+        new MathShared() {
+          @Override
+          public void reportError(String error, StackTraceElement[] stackTrace) {
+            m_wpilib.reportError(error, stackTrace);
+          }
+
+          @Override
+          public double getTimestamp() {
+            return m_now;
+          }
+        });
+  }
+
+  @AfterEach
+  void asItWas() {
+    MathSharedStore.setMathShared(m_wpilib);
+    Checks.s_canCounts = Checks::canCounts;
+  }
+
+  private static double[] numbers(Object list) {
+    return ((List<?>) list).stream().mapToDouble(each -> ((Number) each).doubleValue()).toArray();
+  }
+
+  private BooleanSupplier filtered(Map<?, ?> about) {
+    if (!(about.get("filter") instanceof Map<?, ?> filters)) {
+      return this::isOn;
+    }
+    var filter = filters.entrySet().iterator().next();
+    double seconds = numbers(filter.getValue())[0];
+    return switch ((String) filter.getKey()) {
+      case "on_for" -> Checks.onFor(this::isOn, seconds);
+      case "debounced" -> Checks.debounced(this::isOn, seconds);
+      default -> throw new IllegalArgumentException("this runner doesn't know " + filter.getKey());
+    };
+  }
+
+  private Guard[] guards(Map<?, ?> about) {
+    var guards = new ArrayList<Guard>();
+    if (about.get("guards") instanceof Map<?, ?> all) {
+      for (var guard : all.entrySet()) {
+        var given = numbers(guard.getValue());
+        guards.add(
+            switch ((String) guard.getKey()) {
+              case "no_flicker" -> Checks.noFlicker(this::isOn, (int) given[0], given[1]);
+              case "no_increase" -> Checks.noIncrease("Errors", this::number);
+              case "no_can_errors" -> Checks.noCanErrors(CANPort.CAN_S0);
+              default -> throw new IllegalArgumentException("this runner doesn't know " + guard.getKey());
+            });
+      }
+    }
+    return guards.toArray(Guard[]::new);
   }
 
   private Check check(Map<?, ?> about) {
+    Checks.s_canCounts = this::canCounts;
+    var guards = guards(about);
+    if (((Map<?, ?>) about.get("check")).containsKey("watch_until_done")) {
+      return Checks.watchUntilDone(guards);
+    }
+    var check = checkAlone(about);
+    return guards.length == 0 ? check : Checks.checkWhile(check, guards);
+  }
+
+  private Check checkAlone(Map<?, ?> about) {
     var check = ((Map<?, ?>) about.get("check")).entrySet().iterator().next();
-    var given = ((List<?>) check.getValue()).stream().mapToDouble(each -> ((Number) each).doubleValue()).toArray();
+    var given = numbers(check.getValue());
+    var sensor = filtered(about);
     boolean sticky = Boolean.TRUE.equals(about.get("sticky"));
     return switch ((String) check.getKey()) {
       case "within" -> Checks.within(this::number, given[0], given[1]).unit("rpm");
       case "moved" -> Checks.moved(this::number, given[0]).unit("turns");
-      case "seen" -> Checks.seen(this::isOn);
-      case "beam_break" -> sticky ? Checks.beamBreak(this::isOn).sticky() : Checks.beamBreak(this::isOn);
-      case "pressed" -> sticky ? Checks.pressed(this::isOn).sticky() : Checks.pressed(this::isOn);
+      case "through_range" -> Checks.throughRange(this::number, given[0], given[1]).unit("turns");
+      case "seen" -> Checks.seen(sensor);
+      case "beam_break" -> sticky ? Checks.beamBreak(sensor).sticky() : Checks.beamBreak(sensor);
+      case "pressed" -> sticky ? Checks.pressed(sensor).sticky() : Checks.pressed(sensor);
+      case "sensor_wiring" -> Checks.sensorWiring(sensor);
+      case "can_wiring" -> Checks.canWiring(CANPort.CAN_S0);
       default -> throw new IllegalArgumentException("this runner doesn't know " + check.getKey());
     };
   }

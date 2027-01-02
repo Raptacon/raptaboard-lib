@@ -380,6 +380,8 @@ class Checklist:
             raise ChecklistError(f"{where}: verdict is robot, operator or both, not {verdict!r}.")
         if (verdict == "robot") == bool(ask.strip()):
             raise ChecklistError(f"{where}: verdict {verdict!r} {'has no' if ask.strip() else 'needs an'} ask.")
+        if isinstance(check, CheckWithReading) and check.needs_ask and verdict == "robot":
+            raise ChecklistError(f"{where} needs an ask: this check goes on until the operator answers.")
         reading = check.reading if isinstance(check, CheckWithReading) else None
         if acknowledge is None:
             # Going on at once would take away the light or the number before they've seen it.
